@@ -6,6 +6,14 @@ file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/main.cpp" _lumora_version_line
 string(REGEX MATCH "\"[0-9a-z.]+\"" LUMORA_DISPLAY_VERSION "${_lumora_version_line}")
 string(REPLACE "\"" "" LUMORA_DISPLAY_VERSION "${LUMORA_DISPLAY_VERSION}")
 string(REGEX REPLACE "^[a-z]+\\." "0." LUMORA_VERSION "${LUMORA_DISPLAY_VERSION}")
+# Builds between releases add a letter: a.7.2.3a, a.7.2.3b… (after release a.7.2.3, before a.7.2.4).
+set(LUMORA_BUILD_LETTER 0)
+if(LUMORA_VERSION MATCHES "([a-z])$")
+  set(_letters "abcdefghijklmnopqrstuvwxyz")
+  string(FIND "${_letters}" "${CMAKE_MATCH_1}" _idx)
+  math(EXPR LUMORA_BUILD_LETTER "${_idx} + 1")
+  string(REGEX REPLACE "[a-z]$" "" LUMORA_VERSION "${LUMORA_VERSION}")
+endif()
 project(Lumora VERSION ${LUMORA_VERSION} LANGUAGES CXX)
 if(WIN32)
   enable_language(RC)
@@ -72,6 +80,9 @@ add_library(lumora_core STATIC
   src/core/effects.h src/core/effects.cpp
   src/core/macros.h src/core/macros.cpp
   src/core/macrolibrary.h src/core/macrolibrary.cpp
+  src/core/users.h src/core/users.cpp
+  src/core/curves.h src/core/curves.cpp
+  src/core/session.h src/core/session.cpp
   src/core/plots.h src/core/plots.cpp
 )
 target_include_directories(lumora_core PUBLIC src/core)
@@ -123,6 +134,9 @@ if(LUMORA_BUILD_APP)
     src/ui/credentials.h src/ui/credentials.cpp
     src/ui/uiutil.h src/ui/uiutil.cpp
     src/ui/splash.h src/ui/splash.cpp
+    src/ui/sessionview.h src/ui/sessionview.cpp
+    src/ui/curvesui.h src/ui/curvesui.cpp
+    src/ui/playbackgrid.h src/ui/playbackgrid.cpp
     src/ui/choicedialog.h src/ui/choicedialog.cpp
     src/ui/devtools.h src/ui/devtools.cpp
   )

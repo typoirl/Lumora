@@ -204,16 +204,20 @@ void Engine::tick(double dt)
         if (!advanced.contains(e->state.get())) {
             advanced.insert(e->state.get());
             advance(*e, dt);
-            if (const int t = nextCueTriggers(*e, dt))
+            if (const int t = nextCueTriggers(*e, dt); t && !m_follower)
                 triggered.append({e, t});
         }
+    // The playback grid's playbacks fade like any other (on no page, with no cue list).
+    const QList<Executor *> grid = m_show->gridExecutors();
+    for (Executor *g : grid)
+        advance(*g, dt);
     for (const auto &t : triggered) {   // Wait and Follow cues go by themselves, and so can Off
         if (t.second == 2)
             m_show->off(*t.first);
         else
             m_show->go(*t.first);
     }
-    render(dt, execs);
+    render(dt, execs + m_show->gridExecutors());
     if (m_outputChanged)
         emit outputChanged();
 }
@@ -356,6 +360,8 @@ void Engine::render(double dt, QList<Executor *> execs)
         // On a Temp fader: how far it has taken over from what's underneath (0..1), every
         // attribute alike; -1 when it isn't on one.
         double temp = -1.0;
+        // A playback grid cell going out: each fixture in its own time (laid out by the spread).
+        const PlaybackState *release = nullptr;
     };
     QVector<Source> sources;
     QSet<const PlaybackState *> seen;
@@ -363,6 +369,18 @@ void Engine::render(double dt, QList<Executor *> execs)
         if (!e->pb().isOn() || seen.contains(e->state.get()))
             continue;
         seen.insert(e->state.get());
+        if (e->number < 0) {
+            // A playback grid cell: LTP at full. Let go, it blends back to what's underneath
+            // over its release (the way a Temp fader goes out).
+            Source src{e, nullptr, int(SeqPriority::LTP), 1.0, false};
+            if (e->pb().goingOff) {
+                src.temp = 1.0 - e->pb().progress();
+                src.release = &e->pb();
+                src.held = true;
+            }
+            sources.append(src);
+            continue;
+        }
         const Sequence *seq = m_show->sequence(e->sequenceId);
         bool held = false, swop = false;
         double temp = -1.0;
@@ -435,11 +453,13 @@ void Engine::render(double dt, QList<Executor *> execs)
             if (target == out.end())
                 continue;
             QHash<QString, int> &ow = owners[f.key()];
-            const double temp = who >= 0 ? sources[who].temp : -1.0;
+            const double sourceTemp = who >= 0 ? sources[who].temp : -1.0;
+            const PlaybackState *release = who >= 0 ? sources[who].release : nullptr;
             for (auto a = f->begin(); a != f->end(); ++a) {
                 if (!target->contains(a.key()))
                     continue;
                 double v = a.value();
+                const double temp = release ? 1.0 - release->progressAt(f.key(), a.key()) : sourceTemp;
                 if (temp >= 0.0) {
                     // Temp fader: from what's underneath to its own value, as far as the fader
                     // is up; a snapping channel goes all the way as soon as it leaves zero.
@@ -524,6 +544,22 @@ void Engine::render(double dt, QList<Executor *> execs)
         const int toCue = pb.goingOff ? -1 : pb.cueIndex;   // fading out: its effects fade out too
         FxPlan &plan = plans[i];
         plan.pb = &pb;
+        if (src.lead->number < 0) {
+            // A playback grid cell: its preset's effects, fading in with it, out as it's let go.
+            // Taking over from another preset in its row: its effects cross into these, as a
+            // cue's do from the cue before (one phase each, so the old one keeps running).
+            const QString key = QStringLiteral("g%1").arg(quintptr(src.lead));
+            const RawTable fx = evaluate(m_show->gridEffects(src.lead), key);
+            if (pb.goingOff) {
+                plan.was = fx;
+            } else {
+                plan.will = fx;
+                plan.blending = pb.fading && p < 1.0;
+                if (plan.blending)
+                    plan.was = evaluate(m_show->gridEffects(src.lead, true), key);
+            }
+            continue;
+        }
         plan.will = cueFx(toCue);
         if (pb.fading && p < 1.0 && pb.fromCueIndex != toCue) {
             plan.was = cueFx(pb.fromCueIndex);
@@ -580,7 +616,8 @@ void Engine::render(double dt, QList<Executor *> execs)
     QVector<Executor *> overridden;
     for (int i = 0; i < sources.size(); ++i) {
         const Source &src = sources[i];
-        if (!src.seq || !src.seq->offWhenOverridden || src.held || src.lead->pb().goingOff)
+        const bool gridCell = src.lead->number < 0;   // the playback grid's are always off when overridden
+        if ((!gridCell && (!src.seq || !src.seq->offWhenOverridden)) || src.held || src.lead->pb().goingOff)
             continue;
         const RawTable &values = src.lead->pb().current;
         const bool byValues = !values.isEmpty();
@@ -633,6 +670,27 @@ void Engine::render(double dt, QList<Executor *> execs)
         }
     }
 
+    // 4b. Lowlight: the rest of the selection while Highlight steps through it.
+    if (const QVector<int> low = m_show->lowlit(); !low.isEmpty()) {
+        const PresetRef ref = m_show->lowlightPreset();
+        const Preset *preset = ref.second > 0 ? m_show->preset(ref.first, ref.second) : nullptr;
+        for (int fid : low) {
+            const FixtureMode *m = m_show->fixtureMode(fid);
+            if (!m)
+                continue;
+            RawAttr &attrs = out[fid];
+            for (const ChannelDef &c : m->channels) {
+                double v = 0.0;
+                if (preset) {
+                    if (m_show->presetValue(*preset, fid, c.attribute, &v))
+                        attrs[c.attribute] = v;
+                } else if (c.hasHighlight) {
+                    attrs[c.attribute] = isIntensity(c.attribute) ? c.highlightValue * 0.2 : c.highlightValue;
+                }
+            }
+        }
+    }
+
     // 5. Parked attributes hold where they were, over everything else
     const RawTable &parked = m_show->parked();
     for (auto f = parked.begin(); f != parked.end(); ++f) {
@@ -644,11 +702,28 @@ void Engine::render(double dt, QList<Executor *> execs)
     m_outputChanged = out != m_merged;
     m_merged = out;
     m_show->setLastOutput(m_merged);
-    for (Executor *e : overridden)
-        m_show->off(*e, true);   // shares the data
+    if (!m_follower)
+        for (Executor *e : overridden) {
+            if (e->number < 0)
+                m_show->gridDrop(e);   // a grid cell everything was taken from: gone
+            else
+                m_show->off(*e, true);   // shares the data
+        }
 
     // 5. Render to DMX
     const double gm = m_show->blackout() ? 0.0 : m_show->grandMaster();
+    // Inhibit masters: a fixture in a pulled-down group (or a subfixture of one) goes down too.
+    const QHash<int, double> inhibit = m_show->inhibitFactors();
+    auto inhibitOf = [&](const Fixture &f) {
+        if (inhibit.isEmpty())
+            return 1.0;
+        double k = inhibit.value(f.fid, 1.0);
+        if (f.parent && f.parent != f.fid)
+            k *= inhibit.value(f.parent, 1.0);
+        if (f.master && f.master != f.fid && f.master != f.parent)
+            k *= inhibit.value(f.master, 1.0);
+        return k;
+    };
     QSet<int> touched;
     for (const Fixture *fp : fixtures) {
         const Fixture &f = *fp;
@@ -661,7 +736,7 @@ void Engine::render(double dt, QList<Executor *> execs)
             touched.insert(f.universe);
         }
         const RawAttr &attrs = out[f.fid];
-        const double dim = attrs.value("Dimmer", 0.0) * gm;
+        const double dim = attrs.value("Dimmer", 0.0) * gm * inhibitOf(f);
         for (const ChannelDef &c : m->channels) {
             if (c.isVirtual())
                 continue;   // programmed and played back, but nothing on the wire
@@ -673,6 +748,12 @@ void Engine::render(double dt, QList<Executor *> execs)
             else if (m->virtualDimmer && isColorAdd(c.attribute))
                 v *= dim;
             v = std::clamp(v, 0.0, 1.0);
+            // The patch's curve for this attribute (a virtual dimmer's: on the colors it scales).
+            if (const Curve *cv = m_show->curveFor(f.fid, c.attribute))
+                v = cv->apply(v);
+            else if (m->virtualDimmer && isColorAdd(c.attribute))
+                if (const Curve *dc = m_show->curveFor(f.fid, QStringLiteral("Dimmer")); dc && dim > 0.0)
+                    v = std::clamp(v / dim * dc->apply(dim), 0.0, 1.0);
             const int base = f.address - 1;
             if (c.fine >= 0) {
                 const int raw = int(std::lround(v * 65535.0));
@@ -693,7 +774,7 @@ void Engine::render(double dt, QList<Executor *> execs)
             ++it;
     }
 
-    if (m_outputs)
+    if (m_outputs && m_outputEnabled)
         m_outputs->send(m_universes);
 }
 

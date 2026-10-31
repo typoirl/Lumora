@@ -4,6 +4,7 @@
 #include "fixturetype.h"
 #include "macros.h"
 #include "model.h"
+#include "curves.h"
 #include "images.h"
 #include "plots.h"
 
@@ -170,10 +171,15 @@ public:
     void setGridCursor(const QPoint &at);              // Grid 2/1: where the next selected fixtures go
     void placeInGrid(const QVector<int> &fids, const QPoint &at);   // along X from there (Fixture 5 Grid 3/2)
     void fillGridArea(const QPoint &from, const QPoint &to);        // the selection, X then Y, inside the area
-    // Moves these fixtures by an offset, keeping their shape; fixtures in the way take the
-    // cells they left. Nothing goes below X 0 or Y 0.
+    // Moves these fixtures by an offset, keeping their shape; onto other fixtures they stack
+    // (one place in the selection order). Nothing goes below X 0 or Y 0.
     void moveInGrid(const QVector<int> &fids, const QPoint &offset);
     void resetGrid();                                  // one row, in selection order
+    // The selection in a random order, the matrix places shuffled among its fixtures, so spreads
+    // and effects run across them at random. Returns how many.
+    int shuffleSelection();
+    // The selection order by place: fixtures stacked in one matrix cell are one place.
+    QVector<QVector<int>> selectionPlaces(const QVector<int> &fids) const;
     void setAttribute(const QString &attribute, double value);              // for the selection
     void setAttribute(int fid, const QString &attribute, double value);
     // Relative, for encoders: delta is a share of the attribute's range (0.01 = 1%, or 5.4° of
@@ -294,6 +300,53 @@ public:
     Executor &ensureExecutor(int page, int number);
     QList<Executor *> allExecutors();
     bool assignSequence(int sequenceId, int page, int number);
+    // An inhibit master for a group on a fader or encoder (not the 100s buttons). False if not.
+    bool assignInhibitGroup(int groupId, int page, int number);
+    // Each fixture's share of its intensity the inhibit masters leave (1: untouched).
+    QHash<int, double> inhibitFactors() const;
+    // ---- Playback grid: groups down the side, presets across the top ----
+    // Tapping a cell plays that group at that preset, as an LTP playback of its own (latest wins
+    // against the executors), with the Playback controls' fade and delay laid out across the
+    // group like a blueprint line. One preset per group and preset pool: another in the row takes
+    // over, the same one again lets it go (fading back to what's underneath). Grid playbacks use no
+    // executor or sequence.
+    struct GridTiming {
+        double fadeFrom = 0.0, fadeTo = 0.0, delayFrom = 0.0, delayTo = 0.0;
+        int spreadId = 0;   // a spread from the pool: thins the group and lays the times out
+        QJsonObject toJson() const;
+        static GridTiming fromJson(const QJsonObject &o);
+    };
+    const GridTiming &gridTiming() const { return m_gridTiming; }
+    void setGridTiming(const GridTiming &t);
+    // Tap: plays it, or lets it go if it's what that row plays. Returns true when it now plays.
+    bool gridPress(int groupId, int presetType, int presetId);
+    void gridRelease(int groupId, int presetType);     // that row, fading back
+    void gridReleaseAll();
+    // Load: taps pick cells (to play, or to let go) without changing anything on stage; Take
+    // plays them all at once, Cancel forgets them. Each station loads its own.
+    bool gridLoading() const { return m_gridLoading; }
+    void setGridLoading(bool on);
+    int gridPending(int groupId, int presetType) const { return m_gridPending.value({groupId, presetType}); }   // -1: to let go
+    void gridTake();
+    // The preset a row plays (0: none, or on its way out).
+    int gridActive(int groupId, int presetType) const;
+    // The grid's playbacks, for the engine (each an executor that's on no page).
+    QList<Executor *> gridExecutors();
+    // A grid playback other playbacks have taken everything from: off, at once (the engine).
+    void gridDrop(const Executor *e);
+    // The effects a grid playback plays (its preset's, on the group as laid out), for the engine.
+    // previous: the preset's it took over from in its row, which fade out as the new ones fade in.
+    QVector<EffectInstance> gridEffects(const Executor *e, bool previous = false) const;
+    // ---- Curves: how fixtures' attributes go out on the wire (set per fixture in the patch) ----
+    const QMap<int, Curve> &curves() const { return m_curves; }
+    const Curve *curve(int id) const;
+    void setCurve(const Curve &c);            // adds or replaces
+    void deleteCurve(int id);                 // fixtures using it go back to linear
+    int nextFreeCurve() const;
+    // The curve a fixture's attribute goes out through (a subfixture: its fixture's), or nullptr.
+    const Curve *curveFor(int fid, const QString &attribute) const;
+    // Sets (curve 0: clears) the curve of an attribute ("Dimmer": intensity) on these fixtures.
+    int setFixtureCurve(const QVector<int> &fids, const QString &attribute, int curveId);
     // ---- Rate masters (1–10): effects follow them, executors control them ----
     const RateMaster *rateMaster(int id) const;
     const QVector<RateMaster> &rateMasters() const { return m_rateMasters; }
@@ -316,7 +369,7 @@ public:
     bool moveImage(int from, int to, bool copy);          // moving renumbers what uses it
     int imageUses(int id) const;                          // pictures and backgrounds on plots
     // Puts a pool image on a plot as a picture, under what's there (making the plot if needed).
-    bool addImageToPlot(int plotId, int imageId);
+    bool addImageToPlot(int plotId, int imageId, const QPointF *at = nullptr);
     static bool imageDataUsable(const QByteArray &data);  // SVG, PNG, JPEG, BMP or GIF that loads
     // Whether a command a plot item runs when tapped is "live" now, so the item can show it: a
     // Goto ("Goto Cue 3 Sequence 5", "Goto Cue 2 Executor 5.216") while that playback sits on that
@@ -333,8 +386,9 @@ public:
     bool movePlot(int from, int to, bool copy);
     // Puts fixtures (in a row under what's there, skipping ones already on it) or a pool object
     // on a plot, making the plot if needed. Returns how many were added.
-    int addFixturesToPlot(int id, const QVector<int> &fids);
-    bool addObjectToPlot(int id, const QString &object);
+    // at: where the first one goes (its center, in plot units); the rest follow to its right.
+    int addFixturesToPlot(int id, const QVector<int> &fids, const QPointF *at = nullptr);
+    bool addObjectToPlot(int id, const QString &object, const QPointF *at = nullptr);
 
     // ---- Macros: lists of commands, run in the foreground (typed on the command line) or the
     //      background, line by line with Follow times or a Wait for the next tap ----
@@ -366,6 +420,9 @@ public:
     void linkPlaybacks();
     QList<Executor *> executorsOf(int sequenceId);   // on every page
     void unassign(int page, int number);
+    // Move (or copy) what an executor holds, with its key and fader functions, to another.
+    // Moving onto an executor in use swaps the two; a copy plays the same playback.
+    bool moveExecutor(int fromPage, int fromNumber, int toPage, int toNumber, bool copy);
     // 401–499: make an executor a fader, a button or an encoder. Buttons play at full; buttons
     // and encoders press Toggle.
     bool setExecutorKind(int page, int number, ExecKind kind);
@@ -373,6 +430,15 @@ public:
 
     // Playback control (works on any executor that has a sequence)
     void go(Executor &e);
+    // The note of the last cue that started with one (the playback notes window shows it).
+    struct CueNote {
+        QString text;
+        int sequenceId = 0;
+        QString sequenceName, cue, cueName;
+        quint64 stamp = 0;
+    };
+    const CueNote &lastNote() const { return m_lastNote; }
+    void setLastNote(const CueNote &n);
     // The sequence a Go last went to (the playback monitor follows it), 0 before any.
     int lastGoSequence() const { return m_lastGoSequence; }
     void goBack(Executor &e);
@@ -441,6 +507,15 @@ public:
     void setBlackout(bool on);
     bool highlight() const { return m_highlight; }
     void setHighlight(bool on);
+    // Lowlight: while Highlight steps through the selection (Next / Prev), the rest of the
+    // selection shows the lowlight look: a preset's values when one is set, else the
+    // highlight values at a fifth of their intensity. Saved with the show.
+    bool lowlightOn() const { return m_lowlightOn; }
+    void setLowlightOn(bool on);
+    PresetRef lowlightPreset() const { return m_lowlightPreset; }   // (0, 0): none
+    void setLowlightPreset(PresetRef ref);
+    // The fixtures in Lowlight right now (empty unless Highlight is stepping).
+    QVector<int> lowlit() const;
     // Programmer fade: while on, programmer changes fade in (and Clear fades them out) over this time.
     bool progFadeOn() const { return m_progFadeOn; }
     double progFadeTime() const { return m_progFadeTime; }
@@ -468,6 +543,29 @@ public:
     }
     void removeExtra(const QString &key) { m_extra.remove(key); }
 
+    // ---- Sessions: several stations on one show (see session.h) ------------
+    // The show in named sections ("groups", "presets", "settings", …), for keeping stations in
+    // step: the sections a change touches, those sections as they are now, and taking in
+    // sections from another station. What each station keeps for itself stays: its programmer,
+    // selection, page, selected sequence, window layout ("interface"), and what's running.
+    static QStringList sectionKeys(Parts parts);
+    QStringList allSectionKeys() const;
+    QJsonObject sectionsJson(const QStringList &keys) const;
+    QJsonValue sectionValue(const QString &key) const;   // one section as the show file has it
+    void applySections(const QJsonObject &sections);
+    // What's running, as the primary sends it to the others: every executor with its playback
+    // and held keys, the rate masters, the grand master and blackout.
+    QJsonObject liveJson() const;
+    void applyLive(const QJsonObject &live);
+    // On a client or backup, playback keys, faders and masters work the primary's playback: the
+    // forward function sends each action ({"op": "go", "page": 1, "number": 201}…) and returns
+    // true, and the action isn't done here. Empty (a primary, or on its own): done here.
+    using PlaybackForward = std::function<bool(const QJsonObject &action)>;
+    void setPlaybackForward(PlaybackForward fn) { m_forward = std::move(fn); }
+    bool forwardsPlayback() const { return bool(m_forward); }
+    // An action from another station, done here (on the primary). False if it isn't one.
+    bool runPlaybackAction(const QJsonObject &action);
+
     // ---- Undo ------------------------------------------------------------
     // A copy of the show's data. Cheap: Qt's containers share their data until one side changes.
     // Restoring leaves what's running alone (playbacks, fader levels, page, masters); plots have
@@ -486,6 +584,7 @@ public:
         QVector<RateMaster> rateMasters;
         QMap<int, Macro> macros;
         QMap<int, PoolImage> images;
+        QMap<int, Curve> curves;
         QVector<int> selection;
         RawTable parked;
         ValueTable programmer;
@@ -542,9 +641,10 @@ signals:
     void message(const QString &text);   // short status feedback for the UI
     void viewRecallRequested(int id);
     void plotRequested(int id);   // "Plot 3": show it in the plot windows
-    void gotoRequested(int page, int executor);
-    void loadRequested(int page, int executor);
-    void saveRequested();   // SaveShow: the screens save the show to its file   // a Load button, or "Load Executor 201": pick a cue   // a Goto button, or "Goto Executor 201": pick a cue
+    void gotoRequested(int page, int executor);   // a Goto button, or "Goto Executor 201": pick a cue
+    void loadRequested(int page, int executor);   // a Load button, or "Load Executor 201": pick a cue
+    void saveRequested();                         // SaveShow: the screens save the show to its file
+    void noteShown();                             // a cue with a note started (lastNote())
     void oscSendRequested(int line, const QString &message);   // SendOSC 1 "/address,i,5"
 
 private:
@@ -570,6 +670,7 @@ private:
     QMap<int, Macro> m_macros;
     QMap<int, Plot> m_plots;
     QMap<int, PoolImage> m_images;
+    QMap<int, Curve> m_curves = Curve::builtIns();
     void resetImages();             // the built-in symbols, as a new show has them
     void imagesIntoPool();          // pictures kept in plots (older shows) move into the pool
     QVector<MacroRun> m_macroRuns;
@@ -614,11 +715,34 @@ private:
     double m_grandMaster = 1.0;
     bool m_blackout = false;
     bool m_highlight = false;
+    bool m_lowlightOn = true;
+    PresetRef m_lowlightPreset{0, 0};
     bool m_progFadeOn = false;
     double m_progFadeTime = 2.0;
     double m_defaultCueFade = 2.0;
     double m_defaultCueDelay = 0.0;
     quint64 m_stamp = 0;
+    CueNote m_lastNote;
+    quint64 m_noteStamp = 0;
+    PlaybackForward m_forward;
+    struct GridPlayback {
+        int group = 0, presetType = 0, presetId = 0;
+        Executor exec;
+        QVector<int> fids;          // the group as it plays (thinned by the spread)
+        QVector<QPoint> grid;
+        int spreadId = 0;
+        // What the row played before this tap (its effects cross into the new ones), 0: nothing.
+        int prevPresetId = 0;
+        QVector<int> prevFids;
+        QVector<QPoint> prevGrid;
+        int prevSpreadId = 0;
+    };
+    QMap<QPair<int, int>, GridPlayback> m_grid;   // (group, preset pool) -> what it plays
+    GridTiming m_gridTiming;
+    bool m_gridLoading = false;
+    QMap<QPair<int, int>, int> m_gridPending;
+    void startGrid(GridPlayback &g, int presetId);
+    bool forwarded(const QString &op, const Executor *e, const QJsonObject &args = {});
 };
 
 } // namespace lumora

@@ -9,6 +9,8 @@
 #include <QtEndian>
 #include "show.h"
 #include "macrolibrary.h"
+#include "session.h"
+#include "users.h"
 #include "undo.h"
 
 #include <QJsonDocument>
@@ -16,6 +18,7 @@
 #include <QElapsedTimer>
 #include <QUdpSocket>
 #include <QtTest>
+#include <QSignalSpy>
 #include <QDirIterator>
 #include <QTemporaryDir>
 #include <QFile>
@@ -2343,6 +2346,42 @@ private slots:
         QCOMPARE(s.lastOutput()[1]["ColorAdd_B"], 1.0);
     }
 
+    void storeCueFollowsLastSequence()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        QVERIFY(cl.execute("Fixture 1 At 50").ok);
+        QVERIFY(cl.execute("Store Sequence 5").ok);
+        QVERIFY(cl.execute("Fixture 2 At 50").ok);
+        QVERIFY(cl.execute("Store Cue 2").ok);   // in sequence 5, the one just stored
+        QVERIFY(s.sequence(5) && s.sequence(5)->indexOf(2) >= 0);
+        QVERIFY(cl.execute("Store Cue 1 Sequence 7").ok);
+        QVERIFY(cl.execute("Store Cue 3").ok);
+        QVERIFY(s.sequence(7)->indexOf(3) >= 0 && s.sequence(5)->indexOf(3) < 0);
+    }
+
+    void storeCueNextLast()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        QVERIFY(!cl.execute("Store Cue Last Sequence 9").ok);   // nothing to be last yet
+        QVERIFY(cl.execute("Fixture 1 At 10").ok);
+        QVERIFY(cl.execute("Store Cue Next Sequence 9").ok);    // the first: cue 1
+        QVERIFY(cl.execute("Store Cue 2").ok);
+        QVERIFY(cl.execute("Store Cue 3").ok);
+        QVERIFY(cl.execute("Fixture 1 At 80").ok);
+        CommandResult r = cl.execute("Store Cue Last");          // cue 3 exists: ask
+        QVERIFY(!r.ok);
+        QVERIFY(!r.choices.isEmpty());
+        QVERIFY(cl.execute("Store Cue Last /overwrite").ok);
+        QCOMPARE(s.sequence(9)->cues.size(), 3);
+        QVERIFY(cl.execute("Store Cue Next").ok);
+        QCOMPARE(s.sequence(9)->cues.size(), 4);
+        QVERIFY(s.sequence(9)->indexOf(4) >= 0);
+    }
+
     void storeOntoExisting()
     {
         Show s;
@@ -2453,49 +2492,763 @@ private slots:
         QCOMPARE(asked.size(), 2);
     }
 
-    void macroLibrary()
+    void poolRanges()
     {
-        // Every line of every library macro runs (prompts answered, a few things to act on).
-        QFile f(QStringLiteral(LUMORA_SOURCE_DIR "/resources/macros/library.json"));
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        const QVector<LibraryMacro> lib = parseMacroLibrary(f.readAll());
-        QVERIFY(lib.size() >= 25);
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        QVERIFY(cl.execute("Fixture 1 Thru 2 At 40").ok);
+        s.setAttribute("ColorAdd_R", 1.0);
+        // Store into a run of empty ones: the same values in each.
+        CommandResult r = cl.execute("Store Color.1 Thru Color.5");
+        QVERIFY2(r.ok, qPrintable(r.message));
+        for (int i = 1; i <= 5; ++i)
+            QVERIFY(s.preset(4, i));
+        QVERIFY(cl.execute("Store Group 2 Thru 4").ok);
+        QVERIFY(s.group(2) && s.group(3) && s.group(4));
+        QCOMPARE(s.group(3)->fixtures.size(), 2);
+        // Onto ones that exist: asked once, then done with the answer.
+        r = cl.execute("Store Group 3 Thru 6");
+        QVERIFY(!r.ok && !r.choices.isEmpty());
+        QCOMPARE(r.choices.first().first, QString("overwrite"));
+        QVERIFY(cl.execute("Store Group 3 Thru 6 /overwrite").ok);
+        QVERIFY(s.group(5) && s.group(6));
+        // Delete a run, gaps and all.
+        r = cl.execute("Delete Color.1 Thru Color.5");
+        QVERIFY2(r.ok, qPrintable(r.message));
+        for (int i = 1; i <= 5; ++i)
+            QVERIFY(!s.preset(4, i));
+        QVERIFY(cl.execute("Delete Group 3").ok);
+        QVERIFY(cl.execute("Delete Group 2 Thru 6").ok);
+        for (int i = 2; i <= 6; ++i)
+            QVERIFY(!s.group(i));
+        QVERIFY(!cl.execute("Delete Group 2 Thru 6").ok);   // nothing there
+        // Cues: the ones the sequence has in the run.
+        for (int c = 1; c <= 4; ++c)
+            QVERIFY(cl.execute(QStringLiteral("Store Sequence 3 Cue %1").arg(c)).ok);
+        s.setSelectedSequence(3);
+        r = cl.execute("Delete Cue 2 Thru 3");
+        QVERIFY2(r.ok, qPrintable(r.message));
+        QCOMPARE(s.sequence(3)->cues.size(), 2);
+    }
+
+    void moveExecutors()
+    {
         Show s;
         setupShow(s);
         CommandLine cl(&s);
         QVERIFY(cl.execute("Fixture 1 At 50").ok);
         QVERIFY(cl.execute("Store Sequence 3 Cue 1").ok);
+        QVERIFY(cl.execute("Store Sequence 4 Cue 1").ok);
         s.assignSequence(3, 1, 201);
-        QVERIFY(cl.execute("Spread Every 2").ok);
-        QVERIFY(cl.execute("Store Spread 1").ok);
-        static const QRegularExpression prompt(QStringLiteral("\\(([^()]*)\\)"));
+        CommandResult r = cl.execute("Move Executor 1.201 At Executor 1.205");
+        QVERIFY2(r.ok, qPrintable(r.message));
+        QVERIFY(!s.executor(1, 201) || s.executor(1, 201)->sequenceId <= 0);
+        QVERIFY(s.executor(1, 205) && s.executor(1, 205)->sequenceId == 3);
+        // Onto one in use: they swap.
+        s.assignSequence(4, 1, 206);
+        QVERIFY(cl.execute("Move Executor 205 At 206").ok);
+        QCOMPARE(s.executor(1, 205)->sequenceId, 4);
+        QCOMPARE(s.executor(1, 206)->sequenceId, 3);
+        // Copy leaves the first where it is.
+        QVERIFY(cl.execute("Copy Executor 205 At 210").ok);
+        QCOMPARE(s.executor(1, 205)->sequenceId, 4);
+        QCOMPARE(s.executor(1, 210)->sequenceId, 4);
+    }
+
+    void lowlight()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        Engine e(&s);
+        QVERIFY(cl.execute("Fixture 1 Thru 4").ok);
+        s.setHighlight(true);
+        QVERIFY(cl.execute("Next").ok);
+        e.tick(0.01);
+        QCOMPARE(s.selection().size(), 1);
+        const int on = s.selection().first();
+        QCOMPARE(s.lastOutput()[on]["Dimmer"], 1.0);
+        int other = on == 1 ? 2 : 1;
+        QCOMPARE(s.lowlit().size(), 3);
+        QCOMPARE(s.lastOutput()[other]["Dimmer"], 0.2);   // dimmed highlight, with no preset
+        // A preset as the lowlight look.
+        QVERIFY(cl.execute("ClearAll").ok);
+        QVERIFY(cl.execute("Fixture 1 Thru 4 At 35").ok);
+        QVERIFY(cl.execute("Store Dimmer.9").ok);
+        QVERIFY(cl.execute("ClearAll").ok);
+        QVERIFY(cl.execute("Lowlight Preset Dimmer.9").ok);
+        QVERIFY(cl.execute("Fixture 1 Thru 4").ok);
+        QVERIFY(cl.execute("Next").ok);
+        e.tick(0.01);
+        other = s.selection().first() == 1 ? 2 : 1;
+        QCOMPARE(s.lastOutput()[other]["Dimmer"], 0.35);
+        // Turned off: the rest just play on.
+        QVERIFY(cl.execute("Lowlight Off").ok);
+        QVERIFY(s.lowlit().isEmpty());
+        QVERIFY(cl.execute("Lowlight").ok);
+        QVERIFY(s.lowlightOn());
+    }
+
+    void usersAndRights()
+    {
+        Show s;
+        ensureUsers(s);
+        QVector<User> users = showUsers(s);
+        QCOMPARE(users.size(), 1);
+        QCOMPARE(users[0].name, QString("admin"));
+        QVERIFY(users[0].checkPassword("admin") && !users[0].checkPassword("Admin"));
+        QCOMPARE(users[0].rights, Rights::Admin);
+        User op;
+        op.name = "op";
+        op.rights = Rights::Playback;
+        op.setPassword(QString());   // no password
+        users << op;
+        setShowUsers(s, users);
+        QVERIFY(findUser(showUsers(s), "OP") && findUser(showUsers(s), "op")->checkPassword(QString()));
+        QVERIFY(!findUser(showUsers(s), "op")->hasPassword);
+        // Saved with the show, and the proof works without the password.
+        Show t;
+        QVERIFY(t.fromJson(s.toJson()));
+        const QVector<User> loaded = showUsers(t);
+        const User *a = findUser(loaded, "admin");
+        QVERIFY(a);
+        const QString ch = newChallenge();
+        QCOMPARE(loginProof(User::keyFor(a->salt, "admin"), ch), loginProof(a->hash, ch));
+        QVERIFY(rightsFor("patch") == Rights::Setup && rightsFor("presets") == Rights::Program && rightsFor("users") == Rights::Admin);
+        // A show whose Admin can't be checked (saved on a client) gets admin / admin back.
+        QJsonObject o = s.toJson();
+        QJsonObject u = o["users"].toObject();
+        QJsonArray list = u["list"].toArray();
+        QJsonObject first = list[0].toObject();
+        first.remove("hash");
+        list[0] = first;
+        u["list"] = list;
+        o["users"] = u;
+        Show c;
+        QVERIFY(c.fromJson(o));
+        ensureUsers(c);
+        QVERIFY(findUser(showUsers(c), "admin")->checkPassword("admin"));
+        QVERIFY(findUser(showUsers(c), "op"));
+    }
+
+    void sessionSections()
+    {
+        // Sections out of one show and into another keep the second one's own things.
+        Show a, b;
+        setupShow(a);
+        setupShow(b);
+        CommandLine ca(&a), cb(&b);
+        QVERIFY(ca.execute("Fixture 1 Thru 2 At 60").ok);
+        QVERIFY(ca.execute("Store Group 4").ok);
+        QVERIFY(cb.execute("Fixture 5 At 30").ok);
+        b.applySections(a.sectionsJson({"groups"}));
+        QVERIFY(b.group(4));
+        QCOMPARE(b.selection(), QVector<int>({5}));   // its own selection and programmer stay
+        QVERIFY(b.programmerValues().contains(5) && !b.programmerValues().contains(1));
+        // Running playback stays when the cues change.
+        QVERIFY(cb.execute("Store Sequence 2 Cue 1").ok);
+        b.assignSequence(2, 1, 201);
+        b.go(*b.executor(1, 201));
+        QVERIFY(ca.execute("Store Sequence 2 Cue 1").ok);
+        QVERIFY(ca.execute("Store Sequence 2 Cue 2").ok);
+        b.applySections(a.sectionsJson({"sequences"}));
+        QCOMPARE(b.sequence(2)->cues.size(), 2);
+        QVERIFY(b.executor(1, 201)->pb().isOn());
+        // What's running, from one to the other.
+        a.assignSequence(2, 1, 201);
+        a.go(*a.executor(1, 201));
+        a.go(*a.executor(1, 201));
+        b.applyLive(a.liveJson());
+        QCOMPARE(b.executor(1, 201)->pb().cueIndex, 1);
+    }
+
+    void showLoadNotReverted()
+    {
+        // Opening a show at the start (nobody logged in yet, events running while it loads)
+        // mustn't be taken for an edit and taken back.
+        Show src;
+        setupShow(src);
+        CommandLine cs(&src);
+        QVERIFY(cs.execute("Fixture 1 Thru 2").ok);
+        QVERIFY(cs.execute("Store Group 9").ok);
+        const QJsonObject file = src.toJson();
+        Show s;
+        Engine e(&s);
+        Session session(&s, &e);
+        QVERIFY(!session.loggedIn());
+        session.beginShowLoad();
+        QVERIFY(s.fromJson(file));
+        QTest::qWait(100);   // the session's timers run, as the loading screen lets them
+        session.showReplaced();
+        QTest::qWait(100);
+        QVERIFY(s.group(9));
+        QCOMPARE(s.fixtures().size(), src.fixtures().size());
+        QVERIFY(session.loggedIn());   // admin, while its password is admin
+    }
+
+    void sessionNetwork()
+    {
+        constexpr quint16 port = 16457;
+        Show ps, cs, ms, bs;
+        setupShow(ps);
+        ensureUsers(ps);
+        Engine pe(&ps), ce(&cs), me(&ms), be(&bs);
+        Session primary(&ps, &pe), client(&cs, &ce), monitor(&ms, &me), backup(&bs, &be);
+        primary.setPort(port);
+        primary.setStationName("FOH");
+        primary.setHosting(true);
+        primary.login("admin", "admin");
+        QVERIFY(primary.loggedIn() && primary.rights() == Rights::Admin);
+        QVERIFY(pe.outputEnabled() && !pe.follower());
+
+        client.setStationName("Desk 2");
+        client.setMode(Session::Mode::Client);
+        QVERIFY(!ce.outputEnabled() && ce.follower());
+        client.connectTo("127.0.0.1", port);
+        QVERIFY(QTest::qWaitFor([&]() { return client.connected(); }, 5000));
+        QCOMPARE(cs.fixtures().size(), ps.fixtures().size());   // the show came over
+        QCOMPARE(client.primaryName(), QString("FOH"));
+        QVERIFY(client.rights() == Rights::View);
+        client.login("admin", "nope");
+        QVERIFY(QTest::qWaitFor([&]() { return false; }, 300) || !client.loggedIn());
+        client.login("admin", "admin");
+        QVERIFY(QTest::qWaitFor([&]() { return client.rights() == Rights::Admin; }, 3000));
+        QVERIFY(QTest::qWaitFor([&]() { return primary.stations().size() == 2; }, 3000));
+
+        // An edit on the client reaches the primary; the client's programmer doesn't.
+        CommandLine cc(&cs), pc(&ps);
+        QVERIFY(cc.execute("Fixture 1 Thru 2 At 50").ok);
+        QVERIFY(cc.execute("Store Group 7").ok);
+        QVERIFY(QTest::qWaitFor([&]() { return ps.group(7); }, 3000));
+        QVERIFY(!ps.programmerValues().contains(1));
+        // And one on the primary reaches the client.
+        QVERIFY(pc.execute("Fixture 3 At 20").ok);
+        QVERIFY(pc.execute("Store Group 8").ok);
+        QVERIFY(QTest::qWaitFor([&]() { return cs.group(8); }, 3000));
+        QVERIFY(cs.programmerValues().contains(1) && !cs.programmerValues().contains(3));
+
+        // Playback: the client's Go runs the primary's playback, and the client shows it.
+        QVERIFY(pc.execute("Store Sequence 3 Cue 1").ok);
+        ps.assignSequence(3, 1, 201);
+        QVERIFY(QTest::qWaitFor([&]() { return cs.executor(1, 201) && cs.executor(1, 201)->sequenceId == 3; }, 3000));
+        cs.go(*cs.executor(1, 201));
+        QVERIFY(!cs.executor(1, 201)->pb().isOn());   // not here first
+        QVERIFY(QTest::qWaitFor([&]() { return ps.executor(1, 201)->pb().isOn(); }, 3000));
+        QVERIFY(QTest::qWaitFor([&]() { return cs.executor(1, 201)->pb().isOn(); }, 3000));
+
+        // A monitor changes nothing.
+        monitor.setMode(Session::Mode::Monitor);
+        monitor.connectTo("127.0.0.1", port);
+        QVERIFY(QTest::qWaitFor([&]() { return monitor.connected(); }, 5000));
+        monitor.login("admin", "admin");
+        QVERIFY(QTest::qWaitFor([&]() { return monitor.loggedIn(); }, 3000));
+        QCOMPARE(monitor.rights(), Rights::View);
+        CommandLine mc(&ms);
+        QVERIFY(mc.execute("Fixture 1").ok);
+        QVERIFY(mc.execute("Store Group 9").ok);
+        QVERIFY(QTest::qWaitFor([&]() { return !ms.group(9); }, 3000));
+        QVERIFY(!ps.group(9));
+
+        // A Playback user plays back but doesn't store.
+        QVector<User> users = showUsers(ps);
+        User op;
+        op.name = "op";
+        op.rights = Rights::Playback;
+        op.setPassword("go");
+        users << op;
+        setShowUsers(ps, users);
+        QVERIFY(QTest::qWaitFor([&]() { return findUser(showUsers(cs), "op"); }, 3000));
+        QVERIFY(findUser(showUsers(cs), "op")->hash.isEmpty());   // the hash stays on the primary
+        client.login("op", "go");
+        QVERIFY(QTest::qWaitFor([&]() { return client.user() == "op" && client.rights() == Rights::Playback; }, 3000));
+        QVERIFY(cc.execute("Store Group 10").ok);
+        QVERIFY(QTest::qWaitFor([&]() { return !cs.group(10); }, 3000));
+        QVERIFY(!ps.group(10));
+
+        // A backup takes over when the primary goes.
+        backup.setMode(Session::Mode::Backup);
+        backup.connectTo("127.0.0.1", port);
+        QVERIFY(QTest::qWaitFor([&]() { return backup.connected(); }, 5000));
+        QVERIFY(findUser(showUsers(bs), "op") && findUser(showUsers(bs), "op")->hash.isEmpty());
+        backup.login("admin", "admin");
+        QVERIFY(QTest::qWaitFor([&]() { return backup.loggedIn(); }, 3000));
+        // Logged in as an Admin, a backup has the logins whole (to check them once it takes over).
+        QVERIFY(QTest::qWaitFor([&]() { return !findUser(showUsers(bs), "op")->hash.isEmpty(); }, 3000));
+        QVERIFY(QTest::qWaitFor([&]() { return bs.executor(1, 201) && bs.executor(1, 201)->pb().isOn(); }, 3000));
+        QVERIFY(!be.outputEnabled());
+        primary.stop();
+        QVERIFY(QTest::qWaitFor([&]() { return backup.tookOver(); }, 5000));
+        QVERIFY(be.outputEnabled() && !be.follower());
+        QVERIFY(bs.executor(1, 201)->pb().isOn());   // playback carries on
+        QVERIFY(backup.canEditUsers());
+        QCOMPARE(backup.rights(), Rights::Admin);
+    }
+
+    void playbackRanges()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        QVERIFY(cl.execute("Fixture 1 At 50").ok);
+        for (int q = 1; q <= 4; ++q) {
+            QVERIFY(cl.execute(QStringLiteral("Store Sequence %1 Cue 1").arg(q)).ok);
+            s.assignSequence(q, 1, 200 + q);
+        }
+        QVERIFY(cl.execute("Go Executor 201 Thru 204").ok);
+        for (int q = 1; q <= 4; ++q)
+            QVERIFY(s.executor(1, 200 + q)->pb().isOn());
+        CommandResult r = cl.execute("Off Sequence 1 Thru 20");
+        QVERIFY2(r.ok, qPrintable(r.message));
+        for (int q = 1; q <= 4; ++q)
+            QVERIFY(!s.executor(1, 200 + q)->pb().isOn() || s.executor(1, 200 + q)->pb().goingOff);
+        QVERIFY(cl.execute("Go Sequence 2 Thru Sequence 3").ok);
+        QVERIFY(!s.executor(1, 201)->pb().isOn() || s.executor(1, 201)->pb().goingOff);
+        QVERIFY(s.executor(1, 202)->pb().isOn() && !s.executor(1, 202)->pb().goingOff);
+        QVERIFY(cl.execute("Off Executor 1.201 Thru 1.210").ok);
+        QVERIFY(!cl.execute("Off Executor 220 Thru 230").ok);
+    }
+
+    void curves()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        Engine e(&s);
+        QCOMPARE(s.curves().size(), 5);   // Linear, S curve, Inverted, Snap, On at 10 %
+        const Curve *on10 = s.curve(5);
+        QVERIFY(on10 && on10->apply(0.05) == 0.0 && on10->apply(0.1) == 1.0 && on10->apply(0.0) == 0.0);
+        QCOMPARE(s.curve(3)->apply(0.0), 1.0);
+        QVERIFY(qAbs(s.curve(2)->apply(0.25) - 0.15625) < 1e-9);
+        QVERIFY(cl.execute("Fixture 1 At 50").ok);
+        e.tick(0.01);
+        QCOMPARE(dmx(e, 1, 1), 128);
+        QVERIFY(cl.execute("Fixture 1 Curve 3").ok);   // inverted
+        e.tick(0.01);
+        QCOMPARE(dmx(e, 1, 1), 128);
+        QVERIFY(cl.execute("Fixture 1 At 20").ok);
+        e.tick(0.01);
+        QCOMPARE(dmx(e, 1, 1), 204);
+        // A curve on part of the range: 20 % to 60 %.
+        Curve c;
+        c.id = 9;
+        c.name = "Half";
+        c.from = 0.2;
+        c.to = 0.6;
+        s.setCurve(c);
+        QVERIFY(cl.execute("Fixture 1 Curve 9").ok);
+        QVERIFY(cl.execute("Fixture 1 At 100").ok);
+        e.tick(0.01);
+        QCOMPARE(dmx(e, 1, 1), 153);
+        QVERIFY(cl.execute("Fixture 1 Curve 5").ok);
+        QVERIFY(cl.execute("Fixture 1 At 9").ok);
+        e.tick(0.01);
+        QCOMPARE(dmx(e, 1, 1), 0);
+        QVERIFY(cl.execute("Fixture 1 At 10").ok);
+        e.tick(0.01);
+        QCOMPARE(dmx(e, 1, 1), 255);
+        QVERIFY(cl.execute("Curve Off").ok);
+        e.tick(0.01);
+        QCOMPARE(dmx(e, 1, 1), 26);
+        // Saved with the show and the patch.
+        QVERIFY(cl.execute("Fixture 2 Curve 9").ok);
+        Show t;
+        setupShow(t);
+        QVERIFY(t.fromJson(s.toJson()));
+        QVERIFY(t.curve(9) && t.curve(9)->to == 0.6);
+        QCOMPARE(t.curveFor(2, "Dimmer")->id, 9);
+        s.deleteCurve(9);
+        QVERIFY(!s.curveFor(2, "Dimmer"));
+    }
+
+    void inhibitMasters()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        Engine e(&s);
+        QVERIFY(cl.execute("Fixture 1 Thru 2").ok);
+        QVERIFY(cl.execute("Store Group 5").ok);
+        QVERIFY(cl.execute("ClearAll").ok);
+        QVERIFY(cl.execute("Fixture 1 Thru 3 At 100").ok);
+        QVERIFY(!cl.execute("Assign Group 5 At Executor 105").ok);   // not on a button
+        QVERIFY(cl.execute("Assign Group 5 At Executor 210").ok);
+        QCOMPARE(s.executor(1, 210)->inhibitGroup, 5);
+        e.tick(0.01);
+        QCOMPARE(dmx(e, 1, 1), 255);
+        s.setFader(*s.executor(1, 210), 0.5);
+        e.tick(0.01);
+        QCOMPARE(dmx(e, 1, 1), 128);
+        QCOMPARE(dmx(e, 1, 7), 128);    // fixture 2
+        QCOMPARE(dmx(e, 1, 13), 255);   // fixture 3 isn't in the group
+        QVERIFY(cl.execute("Assign Group 5 At Executor 1.310").ok);
+        s.setFader(*s.executor(1, 310), 0.5);
+        e.tick(0.01);
+        QCOMPARE(dmx(e, 1, 1), 64);     // two of them: 0.5 × 0.5
+        Show t;
+        setupShow(t);
+        QVERIFY(t.fromJson(s.toJson()));
+        QCOMPARE(t.executor(1, 210)->inhibitGroup, 5);
+    }
+
+    void playbackNotes()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        QVERIFY(cl.execute("Fixture 1 At 50").ok);
+        for (int c = 1; c <= 3; ++c)
+            QVERIFY(cl.execute(QStringLiteral("Store Sequence 2 Cue %1").arg(c)).ok);
+        Sequence q = *s.sequence(2);
+        q.cues[0].notes = "Wait for the actor";
+        q.cues[2].notes = "Last one";
+        s.setSequence(q);
+        s.assignSequence(2, 1, 201);
+        QSignalSpy spy(&s, &Show::noteShown);
+        s.go(*s.executor(1, 201));
+        QCOMPARE(s.lastNote().text, QString("Wait for the actor"));
+        QCOMPARE(s.lastNote().cue, QString("1"));
+        s.go(*s.executor(1, 201));   // no note: the last one stays
+        QCOMPARE(s.lastNote().text, QString("Wait for the actor"));
+        s.go(*s.executor(1, 201));
+        QCOMPARE(s.lastNote().text, QString("Last one"));
+        QCOMPARE(spy.count(), 2);
+        // A station following gets it with what's running.
+        Show f;
+        setupShow(f);
+        f.applyLive(s.liveJson());
+        QCOMPARE(f.lastNote().text, QString("Last one"));
+    }
+
+    void plotPlacement()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        QVERIFY(cl.execute("Store Plot 3").ok);
+        CommandResult r = cl.execute("Assign Fixture 4 + 2 + 3 At Plot 3 X 100 Y -40");
+        QVERIFY2(r.ok, qPrintable(r.message));
+        const Plot *p = s.plot(3);
+        QCOMPARE(p->items.size(), 3);
+        QCOMPARE(p->items[0].fid, 4);
+        QCOMPARE(p->items[0].rect.center(), QPointF(100, -40));
+        QVERIFY(p->items[1].rect.left() > p->items[0].rect.right());   // to its right, in order
+        QCOMPARE(p->items[1].fid, 2);
+        QVERIFY(cl.execute("Assign Image 1 At Plot 3 X 10 Y 20").ok);
+        QCOMPARE(s.plot(3)->items.last().rect.center(), QPointF(10, 20));
+        // Already on it: it moves there.
+        QVERIFY(cl.execute("Assign Fixture 4 At Plot 3 X 500 Y 500").ok);
+        QCOMPARE(s.plot(3)->items[0].rect.center(), QPointF(500, 500));
+    }
+
+    void playbackGrid()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        Engine e(&s);
+        QVERIFY(cl.execute("Fixture 1 Thru 4").ok);
+        QVERIFY(cl.execute("Store Group 1").ok);
+        QVERIFY(cl.execute("ClearAll").ok);
+        QVERIFY(cl.execute("Fixture 1 Thru 4 At 100").ok);
+        s.setAttribute("ColorAdd_R", 1.0);
+        s.setAttribute("ColorAdd_G", 0.0);
+        QVERIFY(cl.execute("Store Color.1").ok);
+        s.setAttribute("ColorAdd_R", 0.0);
+        s.setAttribute("ColorAdd_G", 1.0);
+        QVERIFY(cl.execute("Store Color.2").ok);
+        QVERIFY(cl.execute("ClearAll").ok);
+        QVERIFY(cl.execute("Fixture 1 Thru 4 At 100").ok);   // intensity from the programmer
+        e.tick(0.01);
+        // Red on the group: no executor, no sequence.
+        const int executors = int(s.allExecutors().size());
+        QVERIFY(s.gridPress(1, 4, 1));
+        QCOMPARE(int(s.allExecutors().size()), executors);
+        QVERIFY(s.sequences().isEmpty() || !s.sequence(99));
+        e.tick(0.01);
+        QCOMPARE(s.lastOutput()[3]["ColorAdd_R"], 1.0);
+        QCOMPARE(s.gridActive(1, 4), 1);
+        // Another in the row takes over.
+        QVERIFY(s.gridPress(1, 4, 2));
+        e.tick(0.01);
+        QCOMPARE(s.lastOutput()[3]["ColorAdd_G"], 1.0);
+        QCOMPARE(s.lastOutput()[3]["ColorAdd_R"], 0.0);
+        // The same again lets it go: back to what's underneath.
+        QVERIFY(!s.gridPress(1, 4, 2));
+        e.tick(0.01);
+        QCOMPARE(s.gridActive(1, 4), 0);
+        QCOMPARE(s.lastOutput()[3]["ColorAdd_G"], s.defaultValue(3, "ColorAdd_G"));
+        // Fades across the group, like a blueprint line: 0 thru 2 s.
+        s.gridPress(1, 4, 2);   // green first (no fade), then red fading in
+        e.tick(0.01);
+        Show::GridTiming t;
+        t.fadeFrom = 0.0;
+        t.fadeTo = 2.0;
+        s.setGridTiming(t);
+        s.gridPress(1, 4, 1);
+        e.tick(1.0);
+        QCOMPARE(s.lastOutput()[1]["ColorAdd_R"], 1.0);   // the first: no fade
+        QVERIFY(s.lastOutput()[4]["ColorAdd_R"] < 0.9);  // the last: halfway through 2 s
+        e.tick(1.5);
+        QCOMPARE(s.lastOutput()[4]["ColorAdd_R"], 1.0);
+        // LTP with the executors: a later Go wins, a later tap wins back.
+        QVERIFY(cl.execute("ClearAll").ok);
+        QVERIFY(cl.execute("Fixture 1 Thru 4 At 100").ok);
+        s.setAttribute("ColorAdd_R", 0.0);
+        s.setAttribute("ColorAdd_G", 1.0);
+        QVERIFY(cl.execute("Store Sequence 5 Cue 1").ok);
+        QVERIFY(cl.execute("ClearAll").ok);
+        s.assignSequence(5, 1, 201);
+        s.setGridTiming(Show::GridTiming());
+        s.go(*s.executor(1, 201));
+        e.tick(3.0);
+        QCOMPARE(s.lastOutput()[2]["ColorAdd_G"], 1.0);
+        s.gridPress(1, 4, 2);
+        s.gridPress(1, 4, 1);
+        e.tick(0.01);
+        QCOMPARE(s.lastOutput()[2]["ColorAdd_R"], 1.0);
+        s.gridReleaseAll();
+        e.tick(0.01);
+        QCOMPARE(s.lastOutput()[2]["ColorAdd_G"], 1.0);   // the sequence underneath again
+        QVERIFY(s.gridExecutors().isEmpty());
+        // A spread: every other fixture only.
+        Spread sp;
+        sp.id = 7;
+        sp.every = 2;
+        s.setSpread(sp);
+        t = Show::GridTiming();
+        t.spreadId = 7;
+        s.setGridTiming(t);
+        s.off(*s.executor(1, 201), true);
+        s.gridPress(1, 4, 1);
+        e.tick(0.01);
+        QCOMPARE(s.gridExecutors().size(), 1);
+        const RawTable &played = s.gridExecutors().first()->pb().to;
+        QVERIFY(played.contains(1) && !played.contains(2) && played.contains(3) && !played.contains(4));
+        // Kept with the show: the timing (what's playing isn't).
+        Show r;
+        setupShow(r);
+        QVERIFY(r.fromJson(s.toJson()));
+        QCOMPARE(r.gridTiming().spreadId, 7);
+        // A station following sees what the grid plays.
+        r.applyLive(s.liveJson());
+        QCOMPARE(r.gridActive(1, 4), 1);
+
+        // Load: taps mark cells, nothing changes on stage; Take plays them all at once.
+        s.setGridTiming(Show::GridTiming());
+        s.gridReleaseAll();
+        e.tick(0.01);
+        QVERIFY(cl.execute("Fixture 3 Thru 4").ok);
+        QVERIFY(cl.execute("Store Group 2").ok);
+        QVERIFY(cl.execute("ClearAll").ok);
+        s.setGridLoading(true);
+        QVERIFY(!s.gridPress(1, 4, 1));
+        QVERIFY(!s.gridPress(2, 4, 2));
+        QCOMPARE(s.gridPending(1, 4), 1);
+        e.tick(0.01);
+        QCOMPARE(s.gridActive(1, 4), 0);
+        QVERIFY(s.gridExecutors().isEmpty());
+        s.gridTake();
+        QVERIFY(!s.gridLoading());
+        QCOMPARE(s.gridActive(1, 4), 1);
+        QCOMPARE(s.gridActive(2, 4), 2);
+        // Group 1 keeps 1 and 2 (group 2 has only 3 and 4), so it plays on.
+        e.tick(0.01);
+        QCOMPARE(s.gridActive(1, 4), 1);
+        // Loaded to let go, and Cancel.
+        s.setGridLoading(true);
+        s.gridPress(2, 4, 2);
+        QCOMPARE(s.gridPending(2, 4), -1);
+        s.setGridLoading(false);
+        QCOMPARE(s.gridActive(2, 4), 2);
+
+        // Off when overridden: a later cell with all of an earlier one's values takes its place.
+        QVERIFY(cl.execute("Fixture 1 Thru 4").ok);
+        QVERIFY(cl.execute("Store Group 3").ok);
+        QVERIFY(cl.execute("ClearAll").ok);
+        s.gridPress(3, 4, 2);
+        e.tick(0.01);
+        e.tick(0.01);
+        QCOMPARE(s.gridActive(1, 4), 0);
+        QCOMPARE(s.gridActive(2, 4), 0);
+        QCOMPARE(s.gridActive(3, 4), 2);
+
+        // Release follows the spread: fade 0 thru 2 across the group, the first out at once.
+        Show::GridTiming rt;
+        rt.fadeFrom = 0.0;
+        rt.fadeTo = 2.0;
+        s.setGridTiming(rt);
+        s.gridPress(3, 4, 1);   // red over green, at once for the first, over 2 s for the last
+        e.tick(5.0);
+        s.gridRelease(3, 4);
+        e.tick(1.0);
+        const RawTable &o = s.lastOutput();
+        const double restG = s.defaultValue(4, "ColorAdd_G");
+        QVERIFY(restG > 0.5);   // green rests up (white), red's green is 0: the way back shows
+        QCOMPARE(o[1]["ColorAdd_G"], restG);   // the first: back at once
+        QVERIFY(o[4]["ColorAdd_G"] > 0.3 * restG && o[4]["ColorAdd_G"] < 0.7 * restG);   // the last: halfway
+        e.tick(1.5);
+        QVERIFY(s.gridExecutors().isEmpty());
+    }
+
+    void gridEffectsCross()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        Engine e(&s);
+        QVERIFY(cl.execute("Fixture 1 Thru 4").ok);
+        QVERIFY(cl.execute("Store Group 1").ok);
+        QVERIFY(cl.execute("ClearAll").ok);
+        for (int id : {1, 2}) {
+            Effect fx;
+            fx.id = id;
+            fx.name = id == 1 ? "Rainbow" : "Swap";
+            s.setEffect(fx);
+            Preset p;
+            p.type = 4;
+            p.id = 20 + id;
+            p.name = fx.name;
+            EffectInstance inst;
+            inst.effectId = id;
+            p.effects << inst;
+            s.setPreset(p);
+        }
+        s.gridPress(1, 4, 21);
+        e.tick(0.5);
+        Executor *ex = s.gridExecutors().first();
+        QCOMPARE(s.gridEffects(ex).first().effectId, 1);
+        // Another effect in the row: the first keeps running into the new one's fade.
+        Show::GridTiming t;
+        t.fadeTo = 2.0;
+        t.fadeFrom = 2.0;
+        s.setGridTiming(t);
+        s.gridPress(1, 4, 22);
+        ex = s.gridExecutors().first();
+        QCOMPARE(s.gridEffects(ex).first().effectId, 2);
+        QVERIFY(!s.gridEffects(ex, true).isEmpty());
+        QCOMPARE(s.gridEffects(ex, true).first().effectId, 1);
+        QVERIFY(ex->pb().fading);
+        e.tick(3.0);
+        QVERIFY(!ex->pb().fading);
+
+        // A color, then a color effect in its row: the color holds while the effect fades in
+        // (not white from underneath).
+        s.gridRelease(1, 4);
+        e.tick(5.0);
+        Preset red;
+        red.type = 4;
+        red.id = 30;
+        red.universal.insert("ColorAdd_R", 1.0);
+        red.universal.insert("ColorAdd_G", 0.0);
+        s.setPreset(red);
+        s.setGridTiming(Show::GridTiming());
+        s.gridPress(1, 4, 30);
+        e.tick(0.01);
+        QCOMPARE(s.lastOutput()[1]["ColorAdd_G"], 0.0);
+        s.setGridTiming(t);
+        s.gridPress(1, 4, 21);
+        e.tick(1.0);
+        QVERIFY(s.defaultValue(1, "ColorAdd_G") > 0.5);
+        QCOMPARE(s.lastOutput()[1]["ColorAdd_G"], 0.0);   // still the red's, halfway through
+        e.tick(2.0);
+        QCOMPARE(s.lastOutput()[1]["ColorAdd_G"], 0.0);   // and after: it tracks under the effect
+
+        // The same for any attribute: a dimmer level, then a dimmer effect.
+        Preset full;
+        full.type = 1;
+        full.id = 40;
+        full.universal.insert("Dimmer", 1.0);
+        s.setPreset(full);
+        Preset breathe;
+        breathe.type = 1;
+        breathe.id = 41;
+        EffectInstance inst;
+        inst.effectId = 1;
+        breathe.effects << inst;
+        s.setPreset(breathe);
+        s.setGridTiming(Show::GridTiming());
+        s.gridPress(1, 1, 40);
+        e.tick(0.01);
+        QCOMPARE(s.lastOutput()[2]["Dimmer"], 1.0);
+        s.setGridTiming(t);
+        s.gridPress(1, 1, 41);
+        e.tick(0.01);
+        QCOMPARE(s.lastOutput()[2]["Dimmer"], 1.0);   // no dip to 0 as it starts
+        e.tick(1.0);
+        QCOMPARE(s.lastOutput()[2]["Dimmer"], 1.0);
+    }
+
+    void shuffleSelection()
+    {
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        QVERIFY(cl.execute("Fixture 1 Thru 7").ok);
+        const QVector<int> before = s.selection();
+        QSet<QPoint> places;
+        for (int fid : before)
+            places.insert(s.gridPosition(fid));
+        bool changed = false;
+        for (int i = 0; i < 10 && !changed; ++i) {
+            QVERIFY(cl.execute("Shuffle").ok);
+            changed = s.selection() != before;
+        }
+        QVERIFY(changed);
+        QCOMPARE(QSet<int>(s.selection().begin(), s.selection().end()), QSet<int>(before.begin(), before.end()));
+        QSet<QPoint> after;
+        for (int i = 0; i < s.selection().size(); ++i) {
+            after.insert(s.gridPosition(s.selection()[i]));
+            QCOMPARE(s.gridPosition(s.selection()[i]), QPoint(i, 0));   // the order is the matrix's order
+        }
+        QCOMPARE(after, places);
+        QVERIFY(cl.execute("Randomize").ok);
+        QVERIFY(cl.execute("ClearAll").ok);
+        QVERIFY(!cl.execute("Shuffle").ok);
+    }
+
+    void macroLibrary()
+    {
+        // Every library macro runs as it is, with no questions and nothing to fill in.
+        QFile f(QStringLiteral(LUMORA_SOURCE_DIR "/resources/macros/library.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QVector<LibraryMacro> lib = parseMacroLibrary(f.readAll());
+        QVERIFY(lib.size() >= 30);
+        Show s;
+        setupShow(s);
+        CommandLine cl(&s);
+        QVERIFY(cl.execute("Fixture 1 At 50").ok);
+        QVERIFY(cl.execute("Store Sequence 3 Cue 1").ok);
+        QVERIFY(cl.execute("Store Sequence 3 Cue 2").ok);
+        s.assignSequence(3, 1, 201);
+        s.setSelectedSequence(3);
+        static const QRegularExpression prompt(QStringLiteral("\\([^()]*\\)"));
+        int nudges = 0;
         for (const LibraryMacro &lm : lib) {
             const Macro m = lm.numbered(60);
             s.setMacro(m);
             QVERIFY2(!lm.description.isEmpty(), qPrintable(m.name));
             for (const MacroLine &l : m.lines) {
                 QVERIFY2(!l.command.contains(QLatin1String("{self}")), qPrintable(m.name));
-                QString cmd = l.command;
-                for (QRegularExpressionMatch mt = prompt.match(cmd); mt.hasMatch(); mt = prompt.match(cmd)) {
-                    const QString q = mt.captured(1).toLower();
-                    const QString a = q.contains("executor") ? "201" : q.contains("cue") ? "1" : q.contains("sequence") ? "3"
-                                    : q.contains("spread") ? "1" : q.contains("level") ? "50" : "-15";
-                    cmd.replace(mt.capturedStart(), mt.capturedLength(), a);
-                }
+                QVERIFY2(!prompt.match(l.command).hasMatch(), qPrintable(m.name + ": asks for input"));
+                const QString cmd = l.command;
                 if (cmd.startsWith(QLatin1String("Go Macro")) || cmd == QLatin1String("Undo"))
                     continue;   // the loop back, and Undo (the app's, not the command line's)
                 if (!cmd.startsWith(QLatin1String("ClearAll")) && s.selection().isEmpty())
                     QVERIFY(cl.execute("Fixture 5 Thru 6").ok);
                 const CommandResult r = cl.execute(cmd);
-                QVERIFY2(r.ok || !r.choices.isEmpty(), qPrintable(m.name + ": " + cmd + ": " + r.message));   // a Store may ask
+                QVERIFY2(r.ok, qPrintable(m.name + ": " + cmd + ": " + r.message));
             }
+            if (lm.category == QLatin1String("Position") && lm.macro.lines.size() == 1)
+                ++nudges;
             s.offMacro(0);
         }
+        QCOMPARE(nudges, 8);   // pan and tilt, 90° and 1°, both ways
         // Relative pan from the library: from where each fixture points.
         QVERIFY(cl.execute("ClearAll").ok);
         QVERIFY(cl.execute("Fixture 5 Pan 20").ok);
-        QVERIFY(cl.execute("Pan +-10").ok);
-        QCOMPARE(s.programmerValues()[5]["Pan"].value, 10.0);
+        QVERIFY(cl.execute("Pan +-1").ok);
+        QCOMPARE(s.programmerValues()[5]["Pan"].value, 19.0);
     }
 
     void changeBatches()
@@ -3024,12 +3777,23 @@ private slots:
         s.moveInGrid({1, 2}, QPoint(0, 1));
         QCOMPARE(s.gridPosition(1), QPoint(0, 1));
         QCOMPARE(s.gridPosition(2), QPoint(1, 1));
-        // Move 3 and 4 onto them: 1 and 2 take the cells 3 and 4 left.
+        // Move 3 and 4 onto them: they stack, one place each in the selection order.
         s.moveInGrid({3, 4}, QPoint(-2, 1));
         QCOMPARE(s.gridPosition(3), QPoint(0, 1));
         QCOMPARE(s.gridPosition(4), QPoint(1, 1));
-        QCOMPARE(s.gridPosition(1), QPoint(2, 0));
-        QCOMPARE(s.gridPosition(2), QPoint(3, 0));
+        QCOMPARE(s.gridPosition(1), QPoint(0, 1));
+        QCOMPARE(s.gridPosition(2), QPoint(1, 1));
+        QCOMPARE(s.selectionPlaces(s.selection()).size(), 2);
+        QVERIFY(cl.execute("Next").ok);   // a step is a place: 1 and 3 together
+        QCOMPARE(QSet<int>(s.selection().begin(), s.selection().end()), QSet<int>({1, 3}));
+        QVERIFY(cl.execute("Next").ok);
+        QCOMPARE(QSet<int>(s.selection().begin(), s.selection().end()), QSet<int>({2, 4}));
+        QVERIFY(cl.execute("Next").ok);   // back to the whole selection
+        QCOMPARE(s.selection().size(), 4);
+        // Effects and times see one column for each stack.
+        const GridIndex stacked = gridIndex(s.selection(), s.selectionGrid(s.selection()));
+        QCOMPARE(stacked.cols, 2);
+        QCOMPARE(stacked.col[0], stacked.col[2]);
         // Not past the edge.
         s.moveInGrid({3}, QPoint(-5, -5));
         QCOMPARE(s.gridPosition(3), QPoint(0, 0));
@@ -3578,6 +4342,46 @@ private slots:
         e.blocks = 1;
         e.groups = 2;  // phases repeat every 2 fixtures
         QCOMPARE(spreadPosition(e, 2, 4), spreadPosition(e, 0, 4));
+    }
+
+    void randomOverWholeGrid()
+    {
+        // X and Y with a Random direction: every place in the matrix its own phase, evenly
+        // through the cycle (the same set as one line of them, in a shuffled order).
+        Show s;
+        setupShow(s);
+        auto base = [&s](int fid, const QString &a) { return s.defaultValue(fid, a); };
+        Effect fx;
+        fx.id = 3;
+        fx.spread = 360;
+        fx.axisX = fx.axisY = true;
+        fx.direction = SpreadDirection::Random;
+        EffectLayer d;
+        d.kind = LayerKind::Dimmer;
+        d.points = {EffectPoint::level(0.0), EffectPoint::level(1.0)};
+        fx.layers << d;
+        EffectInstance grid;
+        grid.effectId = 3;
+        grid.fixtures = {1, 2, 3, 4};
+        grid.grid = {QPoint(0, 0), QPoint(1, 0), QPoint(0, 1), QPoint(1, 1)};
+        RawTable a;
+        evaluateEffect(s, fx, grid, 0.1, base, a);
+        Effect line = fx;
+        line.axisY = false;
+        line.direction = SpreadDirection::Forward;
+        EffectInstance row = grid;
+        row.grid = {QPoint(0, 0), QPoint(1, 0), QPoint(2, 0), QPoint(3, 0)};
+        RawTable b;
+        evaluateEffect(s, line, row, 0.1, base, b);
+        QVector<double> va, vb;
+        for (int f = 1; f <= 4; ++f) {
+            va << a[f]["Dimmer"];
+            vb << b[f]["Dimmer"];
+        }
+        std::sort(va.begin(), va.end());
+        std::sort(vb.begin(), vb.end());
+        for (int i = 0; i < 4; ++i)
+            QVERIFY2(std::abs(va[i] - vb[i]) < 1e-9, qPrintable(QStringLiteral("%1 vs %2").arg(va[i]).arg(vb[i])));
     }
 
     void effectLayers()

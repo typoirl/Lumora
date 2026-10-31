@@ -41,12 +41,12 @@ QString canonical(const QString &w)
         {"goto", "goto"}, {"load", "load"}, {"saveshow", "saveshow"}, {"off", "off"}, {"on", "on"}, {"pause", "pause"},
         {"assign", "assign"}, {"as", "assign"}, {"page", "page"}, {"build", "build"}, {"blueprint", "blueprint"}, {"bp", "blueprint"},
         {"fade", "fade"}, {"delay", "delay"}, {"time", "time"}, {"every", "every"}, {"interleave", "every"}, {"offset", "offset"},
-        {"highlight", "highlight"}, {"hl", "highlight"}, {"progfade", "progfade"}, {"programmerfade", "progfade"}, {"nexty", "nexty"}, {"grid", "grid"}, {"gri", "grid"}, {"sendosc", "sendosc"}, {"x", "x"}, {"y", "y"}, {"blackout", "blackout"}, {"bo", "blackout"},
+        {"highlight", "highlight"}, {"hl", "highlight"}, {"lowlight", "lowlight"}, {"ll", "lowlight"}, {"progfade", "progfade"}, {"programmerfade", "progfade"}, {"nexty", "nexty"}, {"grid", "grid"}, {"gri", "grid"}, {"sendosc", "sendosc"}, {"x", "x"}, {"y", "y"}, {"blackout", "blackout"}, {"bo", "blackout"},
         {"clear", "clear"}, {"clr", "clear"}, {"clearall", "clearall"},
         {"attribute", "attribute"}, {"attr", "attribute"},
         {"update", "update"}, {"upd", "update"}, {"remove", "remove"}, {"rem", "remove"},
         {"copy", "copy"}, {"move", "move"},
-        {"note", "note"}, {"notes", "note"},
+        {"note", "note"}, {"notes", "note"}, {"curve", "curve"}, {"shuffle", "shuffle"}, {"randomize", "shuffle"},
         {"default", "default"}, {"defaults", "default"}, {"def", "default"}, {"home", "default"}, {"all", "all"},
         {"view", "view"}, {"vw", "view"},
         {"button", "button"}, {"encoder", "encoder"}, {"fader", "fader"}, {"top", "top"},
@@ -723,6 +723,8 @@ private:
                 return fail(QObject::tr("Expected a value"));
             return withTiming(applyValue(v, attribute), v, attribute);
         }
+        if (accept("curve"))   // "Fixture 1 Thru 8 Curve 5"
+            return cmdCurve();
         if (accept("at")) {
             if (isTimingWord())   // "Fixture 1 Thru 8 At Fade 0 Thru 4"
                 return timing();
@@ -771,6 +773,8 @@ private:
     std::optional<CommandResult> toPlot();   // "… At Plot N" after Assign or Store
     CommandResult cmdAssignFunction();
     CommandResult cmdPlayback(const QString &verb);
+    void playbackVerb(const QString &verb, Executor &e);
+    CommandResult cmdCurve();
     CommandResult cmdGoto();
     CommandResult cmdExecutor();
     CommandResult cmdCue();
@@ -1022,8 +1026,13 @@ CommandResult Parser::cmdStore()
     double cue = -1;
     optionalSequence(&seq);
     double cueTo = -1;
+    int cueWord = 0;   // Store Cue Next (1): the one after the last; Store Cue Last (2): the last
     if (accept("cue")) {
-        if (auto n = number())
+        if (accept("next"))
+            cueWord = 1;
+        else if (accept("last"))
+            cueWord = 2;
+        else if (auto n = number())
             cue = *n;
         if (accept("thru")) {
             accept("cue");
@@ -1034,11 +1043,22 @@ CommandResult Parser::cmdStore()
         }
     }
     optionalSequence(&seq);
+    if (cueWord) {
+        // Next: one after the highest cue (cue 1 in an empty sequence). Last: the highest.
+        const Sequence *sq = s->sequence(seq);
+        const double last = sq && !sq->cues.isEmpty() ? sq->cues.last().number : 0.0;
+        if (cueWord == 2 && last <= 0.0)
+            return fail(QObject::tr("Sequence %1 has no cues yet: Store Cue Next, or Store Cue 1").arg(seq));
+        cue = cueWord == 1 ? std::floor(last) + 1.0 : last;
+    }
     auto name = string();
     const QStringList opts = options();
     Show::StoreMode mode = storeMode(opts);
     if (!atEnd())
         return fail(QObject::tr("Don't know how to store '%1'").arg(peek().text));
+    // Store Sequence 5 (…): it's the sequence from now on, so the next Store Cue 2 goes in it.
+    if (seq != s->selectedSequence())
+        s->setSelectedSequence(seq);
     if (cueTo < 0 && !storeChosen(opts)) {
         // Onto a cue that exists, or a sequence with a single cue: ask. A sequence with more
         // cues takes the next one.
@@ -1427,11 +1447,28 @@ std::optional<CommandResult> Parser::toPlot()
         if (t[k].kind == Token::Word && t[k].text == QLatin1String("at") && t[k + 1].kind == Token::Word
             && t[k + 1].text == QLatin1String("plot")) {
             const int end = k;
+            // "At Plot 2 X 120 Y -40": where on the plot (a tap on it puts this in), else under
+            // what's there.
+            std::optional<QPointF> where;
             auto target = [&]() -> int {
                 pos = end + 2;
                 auto n = number();
+                auto coord = [&](const char *axis) -> std::optional<double> {
+                    if (!accept(axis))
+                        return std::nullopt;
+                    const bool negative = peek().kind == Token::Minus;
+                    if (negative)
+                        ++pos;
+                    auto v = number();
+                    return v ? std::optional<double>(negative ? -*v : *v) : std::nullopt;
+                };
+                const auto x = coord("x");
+                const auto y = coord("y");
+                if (x && y)
+                    where = QPointF(*x, *y);
                 return n && *n >= 1 ? int(*n) : 0;
             };
+            auto at = [&]() { return where ? &*where : nullptr; };
             if (isWord("fixture") || peek().kind == Token::Number) {
                 accept("fixture");
                 bool okList = false;
@@ -1445,7 +1482,7 @@ std::optional<CommandResult> Parser::toPlot()
                 const int plot = target();
                 if (!plot)
                     return fail(QObject::tr("Expected a plot number"));
-                const int n = s->addFixturesToPlot(plot, fids);
+                const int n = s->addFixturesToPlot(plot, fids, at());
                 return ok(QObject::tr("%1 on Plot %2").arg(countOf(n, QObject::tr("fixture"), QObject::tr("fixtures"))).arg(plot));
             }
             if (accept("image")) {   // Assign Image 3 At Plot 2: the picture, on the plot
@@ -1456,7 +1493,7 @@ std::optional<CommandResult> Parser::toPlot()
                 const int plot = target();
                 if (!plot)
                     return fail(QObject::tr("Expected a plot number"));
-                s->addImageToPlot(plot, img);
+                s->addImageToPlot(plot, img, at());
                 return ok(QObject::tr("Image %1 on Plot %2").arg(img).arg(plot));
             }
             static const QHash<QString, QString> kinds = {
@@ -1485,7 +1522,7 @@ std::optional<CommandResult> Parser::toPlot()
             const int plot = target();
             if (!plot)
                 return fail(QObject::tr("Expected a plot number"));
-            s->addObjectToPlot(plot, object);
+            s->addObjectToPlot(plot, object, at());
             return ok(QObject::tr("%1 on Plot %2").arg(object).arg(plot));
         }
     return std::nullopt;
@@ -1493,6 +1530,22 @@ std::optional<CommandResult> Parser::toPlot()
 
 CommandResult Parser::cmdAssignOther()
 {
+    // Assign Group 3 At Executor 201: an inhibit master for the group.
+    if (isWord("group") && isWord("at", 2) && isWord("executor", 3)) {
+        accept("group");
+        auto g = number();
+        accept("at");
+        accept("executor");
+        int page = s->currentPage(), num = 0;
+        if (!g || !executorRef(&page, &num))
+            return fail(QObject::tr("Usage: Assign Group 3 At Executor 201"));
+        if (!s->group(int(*g)))
+            return fail(QObject::tr("There's no group %1").arg(int(*g)));
+        if (num < 200)
+            return fail(QObject::tr("An inhibit master goes on a fader or encoder: 201 and up"));
+        s->assignInhibitGroup(int(*g), page, num);
+        return ok(QObject::tr("Executor %1.%2: inhibit master for Group %3").arg(page).arg(num).arg(int(*g)));
+    }
     // Assign RateMaster 2 At Executor 205   Assign RateMaster 2 At Effect 3   Assign Effect 3 At RateMaster 2
     if (isWord("ratemaster") || (isWord("effect") && isWord("ratemaster", 3)) || (isWord("effect") && isWord("ratemaster", 2))) {
         const QString usage = QObject::tr("Usage: Assign RateMaster 1 At Executor 201, or Assign Effect 3 At RateMaster 1");
@@ -1619,16 +1672,92 @@ CommandResult Parser::cmdPlayback(const QString &verb)
             return fail(QObject::tr("No such macro"));
         return runMacro(int(*n));
     }
+    // A run: Off Executor 1 Thru 10, Off Sequence 1 Thru 20 (Thru Executor 10, Thru Sequence 20 too).
+    if ((isWord("executor") || isWord("sequence")) && isWord("thru", 2)) {
+        const bool bySequence = accept("sequence");
+        if (!bySequence)
+            accept("executor");
+        int page = s->currentPage(), from = 0, to = 0;
+        if (bySequence) {
+            auto a = number();
+            from = a ? int(*a) : 0;
+        } else if (!executorRef(&page, &from)) {
+            return fail(QObject::tr("Usage: Off Executor 1 Thru 10"));
+        }
+        accept("thru");
+        accept(bySequence ? "sequence" : "executor");
+        if (bySequence) {
+            auto b = number();
+            to = b ? int(*b) : 0;
+        } else {
+            int toPage = page;
+            if (!executorRef(&toPage, &to))
+                return fail(QObject::tr("Usage: Off Executor 1 Thru 10"));
+        }
+        if (to < from)
+            std::swap(from, to);
+        // Each playback once: a sequence on two executors goes once.
+        QVector<Executor *> targets;
+        QSet<const PlaybackState *> seen;
+        for (int n = from; n <= to && n - from < 10000; ++n) {
+            Executor *x = bySequence ? s->executorForSequence(n) : s->executor(page, n);
+            if (!x || x->sequenceId <= 0 || seen.contains(x->state.get()))
+                continue;
+            seen.insert(x->state.get());
+            targets << x;
+        }
+        if (targets.isEmpty())
+            return fail(bySequence ? QObject::tr("No sequence %1 thru %2 is on an executor").arg(from).arg(to)
+                                   : QObject::tr("No executor %1 thru %2 has a sequence").arg(from).arg(to));
+        for (Executor *x : targets)
+            playbackVerb(verb, *x);
+        return ok(QObject::tr("%1 %2 %3 thru %4 (%5)").arg(verb.left(1).toUpper() + verb.mid(1),
+                                                         bySequence ? QObject::tr("Sequence") : QObject::tr("Executor"))
+                      .arg(from).arg(to).arg(targets.size()));
+    }
     Executor *e = resolveExecutorArg();
     if (!e || e->isEmpty())
         return fail(QObject::tr("No executor with a sequence"));
+    playbackVerb(verb, *e);
+    return ok(QObject::tr("%1 Executor %2").arg(verb.left(1).toUpper() + verb.mid(1)).arg(e->number));
+}
+
+void Parser::playbackVerb(const QString &verb, Executor &x)
+{
+    Executor *e = &x;
     if (verb == "go") s->go(*e);
     else if (verb == "goback") s->goBack(*e);
     else if (verb == "off") s->off(*e);
     else if (verb == "on") { if (!e->pb().isOn()) s->go(*e); }
     else if (verb == "pause") s->togglePause(*e);
     else if (verb == "top") s->gotoCue(*e, 0, true);
-    return ok(QObject::tr("%1 Executor %2").arg(verb.left(1).toUpper() + verb.mid(1)).arg(e->number));
+}
+
+CommandResult Parser::cmdCurve()
+{
+    // Curve 5 (the selection's intensity), Curve 3 Attribute Zoom, Curve Off (back to linear).
+    int id = 0;
+    if (!accept("off")) {
+        auto n = number();
+        if (!n)
+            return fail(QObject::tr("Usage: Fixture 1 Thru 4 Curve 5, Curve 3 Attribute Zoom, Curve Off"));
+        id = int(*n);
+        if (id && !s->curve(id))
+            return fail(QObject::tr("There's no curve %1 (Setup → Patch → Curves)").arg(id));
+    }
+    QString attribute = QStringLiteral("Dimmer");
+    if (accept("attribute")) {
+        if (peek().kind != Token::Word && peek().kind != Token::String)
+            return fail(QObject::tr("Expected an attribute, e.g. Curve 3 Attribute Zoom"));
+        attribute = t[pos++].text;
+    }
+    if (s->selection().isEmpty())
+        return fail(QObject::tr("No fixtures selected"));
+    const int n = s->setFixtureCurve(s->selection(), attribute, id);
+    const QString what = attribute == QLatin1String("Dimmer") ? QObject::tr("Intensity") : attributeLabel(attribute);
+    return ok(id ? QObject::tr("%1 of %2: curve %3 %4").arg(what, countOf(n, QObject::tr("fixture"), QObject::tr("fixtures")))
+                       .arg(id).arg(s->curve(id)->name)
+                 : QObject::tr("%1 of %2: linear").arg(what, countOf(n, QObject::tr("fixture"), QObject::tr("fixtures"))));
 }
 
 CommandResult Parser::cmdGoto()
@@ -1638,7 +1767,6 @@ CommandResult Parser::cmdGoto()
     double cue = -1;
     double fade = -1;
     Executor *e = nullptr;
-    bool namedExecutor = false;
     for (int i = 0; i < 3; ++i) {
         if (accept("cue")) {
             auto n = number();
@@ -1647,7 +1775,6 @@ CommandResult Parser::cmdGoto()
             cue = *n;
         } else if (isWord("executor") || isWord("sequence")) {
             e = resolveExecutorArg();
-            namedExecutor = true;
         } else if (accept("fade") || accept("time")) {
             auto n = number();
             if (!n || *n < 0)
@@ -1661,12 +1788,9 @@ CommandResult Parser::cmdGoto()
         e = s->executorForSequence(s->selectedSequence());
     if (!e || e->isEmpty())
         return fail(QObject::tr("Usage: Goto Cue 3 Executor 201 (Fade 2)"));
-    if (cue < 0) {
-        if (namedExecutor) {
-            emit s->gotoRequested(e->page, e->number);
-            return ok(QObject::tr("Goto: pick a cue"));
-        }
-        return fail(QObject::tr("Usage: Goto Cue 3 Executor 201 (Fade 2)"));
+    if (cue < 0) {   // Goto Executor 201, or Goto alone for the selected sequence: pick a cue
+        emit s->gotoRequested(e->page, e->number);
+        return ok(QObject::tr("Goto: pick a cue"));
     }
     const Sequence *sq = s->sequence(e->sequenceId);
     int idx = sq ? sq->indexOf(cue) : -1;
@@ -1685,7 +1809,6 @@ CommandResult Parser::cmdLoad()
     // alone shows its cue list to pick from; Load Executor 201 /clear takes the load back.
     double cue = -1;
     Executor *e = nullptr;
-    bool namedExecutor = false;
     for (int i = 0; i < 2; ++i) {
         if (accept("cue")) {
             auto n = number();
@@ -1694,7 +1817,6 @@ CommandResult Parser::cmdLoad()
             cue = *n;
         } else if (isWord("executor") || isWord("sequence")) {
             e = resolveExecutorArg();
-            namedExecutor = true;
         } else if (peek().kind == Token::Number && cue < 0) {
             cue = *number();   // Load 3: the cue
         }
@@ -1708,12 +1830,9 @@ CommandResult Parser::cmdLoad()
         s->loadCue(*e, -1);
         return ok(QObject::tr("Load cleared: Go fires the next cue"));
     }
-    if (cue < 0) {
-        if (namedExecutor) {
-            emit s->loadRequested(e->page, e->number);
-            return ok(QObject::tr("Load: pick a cue"));
-        }
-        return fail(QObject::tr("Usage: Load Cue 3 Executor 201"));
+    if (cue < 0) {   // Load Executor 201, or Load alone for the selected sequence: pick a cue
+        emit s->loadRequested(e->page, e->number);
+        return ok(QObject::tr("Load: pick a cue"));
     }
     const Sequence *sq = s->sequence(e->sequenceId);
     const int idx = sq ? sq->indexOf(cue) : -1;
@@ -2150,6 +2269,22 @@ CommandResult Parser::cmdCopyMove(bool move)
         *out = n->section('.', -1).toInt();
         return *out > 0;
     };
+    if (accept("executor")) {
+        // Move Executor 1.201 At Executor 1.205 (Copy too): what it holds, with its functions.
+        int fp, fn, tp, tn;
+        if (!executorRef(&fp, &fn) || !accept("at"))
+            return fail(move ? QObject::tr("Usage: Move Executor 201 At Executor 205") : QObject::tr("Usage: Copy Executor 201 At Executor 205"));
+        accept("executor");
+        if (!executorRef(&tp, &tn))
+            return fail(QObject::tr("Expected where it goes"));
+        if (!s->executor(fp, fn) || s->executor(fp, fn)->isEmpty())
+            return fail(QObject::tr("Executor %1.%2 is empty").arg(fp).arg(fn));
+        const bool swapped = move && s->executor(tp, tn) && !s->executor(tp, tn)->isEmpty();
+        if (!s->moveExecutor(fp, fn, tp, tn, !move))
+            return fail(QObject::tr("Couldn't do that"));
+        return ok(swapped ? QObject::tr("Executors %1.%2 and %3.%4 swapped").arg(fp).arg(fn).arg(tp).arg(tn)
+                          : QObject::tr("%1 Executor %2.%3 to %4.%5").arg(verb).arg(fp).arg(fn).arg(tp).arg(tn));
+    }
     if (accept("image")) {
         auto n = number();
         if (!n || !s->image(int(*n)) || !accept("at"))
@@ -2480,6 +2615,13 @@ CommandResult Parser::run()
             return fail(QObject::tr("Expected a value"));
         return withTiming(applyValue(v, attr), v, attr);
     }
+    if (w == "curve") return cmdCurve();
+    if (w == "shuffle") {   // Shuffle: the selection in a random order
+        if (s->selection().isEmpty())
+            return fail(QObject::tr("No fixtures selected"));
+        const int n = s->shuffleSelection();
+        return ok(QObject::tr("Selection randomized (%1)").arg(countOf(n, QObject::tr("fixture"), QObject::tr("fixtures"))));
+    }
     if (w == "store") return cmdStore();
     if (w == "delete") return cmdDelete();
     if (w == "label") return cmdLabel();
@@ -2627,6 +2769,28 @@ CommandResult Parser::run()
         s->clearAll();
         return ok(QObject::tr("Programmer cleared"));
     }
+    if (w == "lowlight") {
+        // Lowlight On / Off (alone: switch it), Lowlight Color.3 or Preset 1.5 (its look),
+        // Lowlight Default (the highlight values, dimmed).
+        if (accept("on"))
+            s->setLowlightOn(true);
+        else if (accept("off"))
+            s->setLowlightOn(false);
+        else if (accept("default")) {
+            s->setLowlightPreset({0, 0});
+            return ok(QObject::tr("Lowlight: the highlight values at a fifth of their intensity"));
+        } else if (accept("preset")) {
+            int type, id;
+            if (!presetRef(&type, &id) || !s->preset(type, id))
+                return fail(QObject::tr("No such preset"));
+            s->setLowlightPreset({type, id});
+            return ok(QObject::tr("Lowlight: Preset %1").arg(lumora::presetRef(type, id)));
+        } else if (atEnd())
+            s->setLowlightOn(!s->lowlightOn());
+        else
+            return fail(QObject::tr("Usage: Lowlight On, Lowlight Off, Lowlight Color.3, Lowlight Default"));
+        return ok(s->lowlightOn() ? QObject::tr("Lowlight on") : QObject::tr("Lowlight off"));
+    }
     if (w == "highlight") {
         s->setHighlight(!s->highlight());
         return ok(s->highlight() ? QObject::tr("Highlight on") : QObject::tr("Highlight off"));
@@ -2688,6 +2852,115 @@ CommandResult Parser::run()
     return fail(QObject::tr("Unknown command '%1'").arg(w));
 }
 
+// Delete or Store a run of pool items at once: Delete Color.1 Thru Color.5, Store Group 1 Thru 5
+// (the same selection or programmer into each), Delete Macro 2 Thru 9, Delete Cue 3 Thru 7.
+// Each item runs as its own Delete or Store; Store onto ones that exist asks once for all.
+std::optional<CommandResult> runRange(Show *s, const QVector<Token> &t)
+{
+    auto word = [&](int i) { return i < t.size() && t[i].kind == Token::Word ? t[i].text : QString(); };
+    const QString verb = word(0);
+    if (verb != QLatin1String("delete") && verb != QLatin1String("store"))
+        return std::nullopt;
+    static const QStringList kinds = {"group", "preset", "macro", "effect", "view", "spread", "plot", "image", "sequence", "cue"};
+    const QString kind = word(1);
+    if (!kinds.contains(kind) || t.size() < 5 || t[2].kind != Token::Number || word(3) != QLatin1String("thru"))
+        return std::nullopt;
+    if (kind == QLatin1String("cue") && verb == QLatin1String("store"))
+        return std::nullopt;   // Store Cue 1 Thru 40 lays out empty cues (its own command)
+    int at = 4;
+    if (word(at) == kind)
+        ++at;   // Thru Color.5 as well as Thru 5
+    if (at >= t.size() || t[at].kind != Token::Number)
+        return std::nullopt;
+    const QVector<Token> rest = t.mid(at + 1);
+    const QString fromText = t[2].text, toText = t[at].text;
+    const int presetType = kind == QLatin1String("preset") ? fromText.section('.', 0, 0).toInt() : 0;
+    auto idOf = [&](const QString &text) {
+        return kind == QLatin1String("preset") ? text.section('.', -1).toDouble() : text.toDouble();
+    };
+    const double from = idOf(fromText), to = idOf(toText);
+    if (to < from)
+        return CommandResult(false, QObject::tr("The run goes backwards: %1 Thru %2").arg(fromText, toText));
+
+    // The items: whole numbers from..to, or for cues the ones the sequence has in that range.
+    QVector<QString> items;
+    if (kind == QLatin1String("cue")) {
+        int seq = s->selectedSequence();
+        for (int i = 0; i + 1 < rest.size(); ++i)
+            if (rest[i].kind == Token::Word && rest[i].text == QLatin1String("sequence") && rest[i + 1].kind == Token::Number)
+                seq = int(rest[i + 1].number);
+        if (const Sequence *sq = s->sequence(seq))
+            for (const Cue &c : sq->cues)
+                if (c.number >= from - 1e-9 && c.number <= to + 1e-9)
+                    items << c.displayNumber();
+    } else {
+        if (to - from > 9999)
+            return CommandResult(false, QObject::tr("That's too many at once"));
+        for (int i = int(std::ceil(from)); i <= int(std::floor(to)); ++i)
+            items << (presetType ? QStringLiteral("%1.%2").arg(presetType).arg(i) : QString::number(i));
+    }
+    auto exists = [&](const QString &item) -> bool {
+        const int id = item.section('.', -1).toInt();
+        if (kind == QLatin1String("group")) return s->group(id);
+        if (kind == QLatin1String("preset")) return s->preset(presetType, id);
+        if (kind == QLatin1String("macro")) return s->macro(id);
+        if (kind == QLatin1String("effect")) return s->effect(id);
+        if (kind == QLatin1String("view")) return s->view(id);
+        if (kind == QLatin1String("spread")) return s->spread(id);
+        if (kind == QLatin1String("plot")) return s->plot(id);
+        if (kind == QLatin1String("image")) return s->image(id);
+        if (kind == QLatin1String("sequence")) return s->sequence(id);
+        return true;
+    };
+    const QString what = QStringLiteral("%1 %2 thru %3").arg(kind.left(1).toUpper() + kind.mid(1), fromText, toText);
+
+    if (verb == QLatin1String("store")) {
+        // Onto ones that exist: one question for the whole run (Groups and Presets ask).
+        bool chosen = false;
+        for (const Token &k : rest)
+            if (k.kind == Token::Option)
+                chosen = true;
+        const bool asks = kind == QLatin1String("group") || kind == QLatin1String("preset");
+        if (asks && !chosen) {
+            int used = 0;
+            for (const QString &item : items)
+                used += exists(item) ? 1 : 0;
+            if (used) {
+                QVector<QPair<QString, QString>> choices{{"overwrite", QObject::tr("Overwrite")}};
+                if (presetType)
+                    choices << QPair<QString, QString>{"global", QObject::tr("Merge global")} << QPair<QString, QString>{"selective", QObject::tr("Merge selective")};
+                else
+                    choices << QPair<QString, QString>{"merge", QObject::tr("Merge")};
+                choices << QPair<QString, QString>{"remove", QObject::tr("Remove")};
+                const QString question = QObject::tr("%1: %n of them exist", nullptr, used).arg(what);
+                CommandResult r(false, QObject::tr("%1: add /overwrite, /merge or /remove").arg(question));
+                r.question = question;
+                r.choices = choices;
+                return r;
+            }
+        }
+    }
+
+    int done = 0;
+    QString lastError;
+    for (const QString &item : items) {
+        if (verb == QLatin1String("delete") && !exists(item))
+            continue;   // a gap in the run
+        QVector<Token> one{t[0], t[1], {Token::Number, item, item.toDouble()}};
+        one += rest;
+        Parser p(s, one);
+        const CommandResult r = p.run();
+        if (r.ok)
+            ++done;
+        else
+            lastError = r.message;
+    }
+    if (!done)
+        return CommandResult(false, lastError.isEmpty() ? QObject::tr("%1: nothing there").arg(what) : lastError);
+    return CommandResult(true, verb == QLatin1String("delete") ? QObject::tr("%1 deleted (%n)", nullptr, done).arg(what)
+                                                               : QObject::tr("%1 stored (%n)", nullptr, done).arg(what));
+}
+
 } // namespace
 
 CommandResult CommandLine::execute(const QString &line)
@@ -2714,17 +2987,19 @@ CommandResult CommandLine::execute(const QString &line)
     QVector<Token> tokens = tokenize(expanded, &error);
     if (!error.isEmpty())
         return {false, error};
+    if (std::optional<CommandResult> r = runRange(m_show, tokens))
+        return *r;
     Parser p(m_show, tokens);
     return p.run();
 }
 
 QStringList CommandLine::keywords()
 {
-    return {"Fixture", "Cell", "Flip", "Spread", "Blocks", "Wings", "Phase", "Group", "Thru", "At", "Full", "Zero", "Preset", "Store", "Delete", "Label",
+    return {"Fixture", "Cell", "Flip", "Spread", "Shuffle", "Blocks", "Wings", "Phase", "Group", "Thru", "At", "Full", "Zero", "Preset", "Store", "Delete", "Label",
             "Sequence", "Cue", "Executor", "Go", "GoBack", "Goto", "Load", "Off", "On", "Pause", "Assign",
             "Page", "Build", "Blueprint", "Fade", "Delay", "Time", "Every", "Offset", "Highlight", "Blackout",
             "Clear", "ClearAll", "Attribute", "Update", "Remove", "Copy", "Move", "Effect", "Rate", "RateMaster", "Size",
-            "Default", "View", "Button", "Encoder", "Fader", "Top", "Macro", "Plot", "Appearance", "SetVar", "ProgFade", "NextY", "Grid", "SendOSC", "Undo", "Redo", "Image", "SaveShow"};
+            "Default", "View", "Button", "Encoder", "Fader", "Top", "Macro", "Plot", "Appearance", "SetVar", "ProgFade", "NextY", "Grid", "SendOSC", "Undo", "Redo", "Image", "SaveShow", "Lowlight"};
 }
 
 } // namespace lumora

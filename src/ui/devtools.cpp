@@ -9,6 +9,7 @@
 #include "plotsui.h"
 #include "presetbuilder.h"
 #include "workspace.h"
+#include "curvesui.h"
 
 #include <QApplication>
 #include <QDialog>
@@ -71,6 +72,14 @@ void DeveloperRun::start(AppContext &ctx, MainWindow &window)
         QTimer::singleShot(500, &window, [&ctx, &window]() { openPresetBuilder(&ctx, &window); });
     if (qEnvironmentVariableIsSet("LUMORA_OPEN_MACRO_LIBRARY"))
         QTimer::singleShot(500, &window, [&ctx, &window]() { MacroLibraryDialog::open(&ctx, 1, &window); });
+    if (qEnvironmentVariableIsSet("LUMORA_OPEN_CURVES"))   // the curves, with curve 5 picked
+        QTimer::singleShot(500, &window, [&ctx, &window]() {
+            auto *d = new CurvesDialog(&ctx, &window);
+            d->setAttribute(Qt::WA_DeleteOnClose);
+            d->show();
+            if (auto *list = d->findChild<QTableWidget *>())
+                list->setCurrentCell(qEnvironmentVariableIntValue("LUMORA_OPEN_CURVES") - 1, 1);
+        });
     if (qEnvironmentVariableIsSet("LUMORA_DIALOG_SHOT")) {
         // After --run, save whichever dialog is open (Goto, say) and quit.
         const QString file = qEnvironmentVariable("LUMORA_DIALOG_SHOT");
@@ -102,6 +111,25 @@ void DeveloperRun::start(AppContext &ctx, MainWindow &window)
 
     if (!m_parser.isSet(m_screenshot))
         return;
+    // A session for the pictures: "primary:Name:Station:port" or "client:Station:host:port".
+    if (const QStringList se = qEnvironmentVariable("LUMORA_SESSION").split(':'); se.size() >= 4) {
+        Session *s = ctx.session;
+        if (se[0] == QLatin1String("primary")) {
+            s->setSessionName(se[1]);
+            s->setStationName(se[2]);
+            s->setPort(quint16(se[3].toInt()));
+            s->setHosting(true);
+            s->start();
+        } else {
+            s->setStationName(se[1]);
+            s->setMode(Session::modeFromName(se[0]));
+            s->connectTo(se[2], quint16(se[3].toInt()));
+            QObject::connect(s, &Session::loginNeeded, s, [s]() { s->login(QStringLiteral("admin"), QStringLiteral("admin")); });
+        }
+    }
+    // A show opened after the start, as Show → Open does it.
+    if (qEnvironmentVariableIsSet("LUMORA_OPEN_SHOW"))
+        window.openShow(qEnvironmentVariable("LUMORA_OPEN_SHOW"));
     window.showPage(m_parser.value(m_page).toInt());
     if (m_parser.isSet(m_keypad))
         QTimer::singleShot(300, &window, [&window]() { window.setKeypadVisible(true); });
@@ -117,6 +145,21 @@ void DeveloperRun::start(AppContext &ctx, MainWindow &window)
     }
     if (m_parser.isSet(m_editEffect))
         ctx.requestEditEffect(m_parser.value(m_editEffect).toInt());
+    // Playback grid cells to play: "group:pool:preset;…".
+    for (const QString &cell : qEnvironmentVariable("LUMORA_GRID_PRESS").split(';', Qt::SkipEmptyParts)) {
+        const QStringList n = cell.split(':');
+        if (n.size() == 3)
+            ctx.show->gridPress(n[0].toInt(), n[1].toInt(), n[2].toInt());
+    }
+    // Playback grid cells to load, after those to play: "group:pool:preset;…".
+    if (qEnvironmentVariableIsSet("LUMORA_GRID_LOAD")) {
+        ctx.show->setGridLoading(true);
+        for (const QString &cell : qEnvironmentVariable("LUMORA_GRID_LOAD").split(';', Qt::SkipEmptyParts)) {
+            const QStringList n = cell.split(':');
+            if (n.size() == 3)
+                ctx.show->gridPress(n[0].toInt(), n[1].toInt(), n[2].toInt());
+        }
+    }
     shootAndQuit(&window, m_parser.value(m_screenshot),
                  qEnvironmentVariableIsSet("LUMORA_SHOT_DELAY") ? qEnvironmentVariableIntValue("LUMORA_SHOT_DELAY") : 2500);
 }

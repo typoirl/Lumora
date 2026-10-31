@@ -277,8 +277,8 @@ const QVector<Swatch> &standardColors()
     static const QVector<Swatch> list = {
         {QColor(255, 0, 0), "", "Red", ""},         {QColor(255, 120, 0), "", "Orange", ""},
         {QColor(255, 230, 0), "", "Yellow", ""},    {QColor(160, 255, 0), "", "Lime", ""},
-        {QColor(0, 255, 0), "", "Green", ""},       {QColor(0, 255, 160), "", "Sea green", ""},
-        {QColor(0, 255, 255), "", "Cyan", ""},      {QColor(0, 140, 255), "", "Sky blue", ""},
+        {QColor(0, 255, 0), "", "Green", ""},       {QColor(0, 255, 160), "", "Sea Green", ""},
+        {QColor(0, 255, 255), "", "Cyan", ""},      {QColor(0, 140, 255), "", "Sky Blue", ""},
         {QColor(0, 0, 255), "", "Blue", ""},        {QColor(120, 0, 255), "", "Purple", ""},
         {QColor(255, 0, 255), "", "Magenta", ""},   {QColor(255, 0, 120), "", "Pink", ""},
         {QColor(255, 255, 255), "", "White", ""},

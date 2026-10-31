@@ -36,6 +36,7 @@ public:
     void restoreScreens();            // screen 1: reopen the screens that were open last time
 
     bool openShow(const QString &path);
+    bool sessionAllowsNewShow();   // false (and says why) on a station connected to a primary
     bool saveShow(const QString &path);
     void newDemoShow();
     // The screen in front (the one keys and Store View go to); screen 1 when none is.

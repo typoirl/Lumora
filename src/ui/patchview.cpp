@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "patchview.h"
+#include "curvesui.h"
 
 #include "appcontext.h"
 #include "fixtureeditor.h"
@@ -466,12 +467,22 @@ PatchView::PatchView(AppContext *ctx, QWidget *parent) : QWidget(parent), m_ctx(
     head->addSpacing(12);
     head->addWidget(browse);
     head->addWidget(import);
+    head->addSpacing(12);
+    auto *curves = new QPushButton(tr("Curves…"), this);
+    curves->setToolTip(tr("The show's curves: how fixtures go out on the wire (Linear, S curve, Inverted, Snap…)"));
+    head->addWidget(curves);
+    connect(curves, &QPushButton::clicked, this, [this]() {
+        CurvesDialog d(m_ctx, this);
+        d.exec();
+    });
     v->addLayout(head);
 
     m_table = new QTableWidget(this);
-    m_table->setColumnCount(8);
+    m_table->setColumnCount(9);
     m_table->setHorizontalHeaderLabels({tr("ID"), tr("Name"), tr("Type"), tr("Mode"), tr("Universe"), tr("Address"),
-                                        tr("Invert pan"), tr("Invert tilt")});
+                                        tr("Invert pan"), tr("Invert tilt"), tr("Curve")});
+    m_table->horizontalHeaderItem(8)->setToolTip(tr("How the intensity goes out on the wire (right-click to change it, or set "
+                                                    "curves for other attributes)"));
     m_table->horizontalHeaderItem(6)->setToolTip(tr("Hung the other way round: pan runs backwards on the wire. Applies to every selected fixture."));
     m_table->horizontalHeaderItem(7)->setToolTip(tr("Tilt runs backwards on the wire. Applies to every selected fixture."));
     m_table->verticalHeader()->hide();
@@ -482,13 +493,14 @@ PatchView::PatchView(AppContext *ctx, QWidget *parent) : QWidget(parent), m_ctx(
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setShowGrid(false);
     m_table->setAlternatingRowColors(true);
-    m_table->setColumnWidth(0, 60);
-    m_table->setColumnWidth(1, 160);
-    m_table->setColumnWidth(2, 220);
-    m_table->setColumnWidth(3, 170);
-    m_table->setColumnWidth(4, 80);
-    m_table->setColumnWidth(5, 80);
-    m_table->setColumnWidth(6, 90);
+    m_table->setColumnWidth(0, 50);
+    m_table->setColumnWidth(1, 110);
+    m_table->setColumnWidth(2, 190);
+    m_table->setColumnWidth(3, 150);
+    m_table->setColumnWidth(4, 70);
+    m_table->setColumnWidth(5, 70);
+    m_table->setColumnWidth(6, 80);
+    m_table->setColumnWidth(7, 80);
     auto *split = new QSplitter(Qt::Horizontal, this);
     split->setChildrenCollapsible(false);
     split->addWidget(m_table);
@@ -565,6 +577,34 @@ PatchView::PatchView(AppContext *ctx, QWidget *parent) : QWidget(parent), m_ctx(
                               [this](int u) { m_patchUniverse = u; });
                 ed->addAction(tr("Patch"), [this, fids]() { patchSequential(fids, m_patchUniverse); });
             }
+            ed->popup(global);
+            return true;
+        }
+        if (column == 8) {
+            QVector<int> fids = selectedFids();
+            const int fid = m_table->item(row, 0)->text().toInt();
+            if (!fids.contains(fid))
+                fids = {fid};
+            auto *ed = new QuickEditor(fids.size() == 1 ? tr("Intensity curve of fixture %1").arg(fid)
+                                                        : tr("Intensity curve of %1").arg(countOf(int(fids.size()), tr("fixture"), tr("fixtures"))),
+                                       this);
+            const Curve *now = m_ctx->show->curveFor(fid, QStringLiteral("Dimmer"));
+            auto mark = [](bool on) { return on ? QStringLiteral("●  ") : QStringLiteral("○  "); };
+            ed->addAction(mark(!now) + tr("Linear (none)"), [this, fids]() { m_ctx->show->setFixtureCurve(fids, QStringLiteral("Dimmer"), 0); });
+            for (const Curve &c : m_ctx->show->curves()) {
+                const int id = c.id;
+                ed->addAction(mark(now && now->id == id) + QStringLiteral("%1  %2").arg(id).arg(c.name),
+                              [this, fids, id]() { m_ctx->show->setFixtureCurve(fids, QStringLiteral("Dimmer"), id); });
+            }
+            ed->addSection(tr("More"));
+            ed->addAction(tr("Curves for other attributes…"), [this, fids]() {
+                FixtureCurvesDialog d(m_ctx, fids, this);
+                d.exec();
+            });
+            ed->addAction(tr("Edit curves…"), [this]() {
+                CurvesDialog d(m_ctx, this);
+                d.exec();
+            });
             ed->popup(global);
             return true;
         }
@@ -912,6 +952,15 @@ void PatchView::refresh()
             if (has)
                 it->setCheckState((c == 6 ? f.invertPan : f.invertTilt) ? Qt::Checked : Qt::Unchecked);
             m_table->setItem(r, c, it);
+        }
+        {
+            const Curve *dc = show->curveFor(f.fid, QStringLiteral("Dimmer"));
+            const int others = int(f.curves.size()) - (f.curves.contains(QStringLiteral("Dimmer")) ? 1 : 0);
+            QString text = dc ? dc->name : tr("Linear");
+            if (others)
+                text += tr(" +%1").arg(others);
+            set(8, text, false);
+            m_table->item(r, 8)->setForeground(dc || others ? theme::text : theme::faint);
         }
         ++r;
     }

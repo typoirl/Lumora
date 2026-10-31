@@ -32,6 +32,14 @@ public:
     explicit Engine(Show *show, QObject *parent = nullptr);
 
     void setOutputs(OutputManager *outputs) { m_outputs = outputs; }
+    // Off: nothing goes out (a client, monitor or standing-by backup works without output).
+    void setOutputEnabled(bool on) { m_outputEnabled = on; }
+    bool outputEnabled() const { return m_outputEnabled; }
+    // Following another station's playback (a session's primary): its playbacks play here as
+    // they're sent, so Wait and Follow cues don't go by themselves and nothing here turns off
+    // a playback another took over.
+    void setFollower(bool on) { m_follower = on; }
+    bool follower() const { return m_follower; }
     void start(int hz = 40);
     void stop();
 
@@ -78,6 +86,8 @@ private:
     QMap<int, QByteArray> m_universes;
     RawTable m_merged;
     bool m_outputChanged = true;
+    bool m_outputEnabled = true;
+    bool m_follower = false;
     bool snaps(int fid, const QString &attribute) const;   // the channel jumps instead of fading
     QHash<QString, double> m_phases;
     QSet<QString> m_seenPhases;

@@ -30,6 +30,8 @@ private:
     AppContext *m_ctx = nullptr;
     QLineEdit *m_input = nullptr;
     QLabel *m_feedback = nullptr;
+    QLabel *m_user = nullptr;   // who's logged in, colored by how the network link is doing
+    void refreshUser();
     int m_historyPos = -1;
 };
 

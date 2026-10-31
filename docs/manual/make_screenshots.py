@@ -66,6 +66,17 @@ SHOTS = {
     'macros': (['--page', '0', '--add-window', 'macros', '--run', 'Macro 2'], {}, (120, 310, 1500, 735)),
     'images': (['--page', '4', '--run', 'Go Executor 201'], {'LUMORA_SHOT_DELAY': '2500'}, (0, 52, 1500, 740)),
     'help': (['--page', '0', '--add-window', 'help'], {}, (120, 310, 1500, 735)),
+    'playback-notes': (['--page', '3', '--add-window', 'playbacknotes', '--run', 'Go Executor 201;Go Executor 201'],
+                       {'LUMORA_SHOT_DELAY': '3000'}, (120, 262, 1500, 565)),
+    'playback-grid': (['--page', '3', '--add-window', 'playbackgrid'],
+                      {'LUMORA_PANEL_OPTIONS': 'playbackgrid|{"groupFrom":1,"groupTo":5,"pool":4,"presetFrom":1,"presetTo":15}',
+                       'LUMORA_GRID_PRESS': '1:4:2;2:4:4;3:4:6', 'LUMORA_GRID_LOAD': '4:4:11;1:4:2'}, (120, 262, 1500, 565)),
+    'playback-controls': (['--page', '3', '--add-window', 'playbackcontrols'], {'LUMORA_GRID_LOAD': '1:4:1'}, (120, 262, 1500, 565)),
+    'inhibit-master': (['--page', '3', '--run', 'Assign Group 1 At Executor 210;Executor 210 At 40;Go Executor 201'],
+                       {'LUMORA_SHOT_DELAY': '3000'}, (120, 262, 1500, 565)),
+    # A primary hosting a session, with a client (another Lumora, started alongside) connected.
+    'network': (['--page', '8'], {'LUMORA_SESSION': 'primary:Main stage:FOH:16470', 'LUMORA_SHOT_DELAY': '7000',
+                                  'CLIENT': 'client:Desk 2:127.0.0.1:16470'}, (118, 52, 1500, 760)),
     'fixture-library': (['--library-shot', '{file}', '--library-search', '1:spot'], {}, None),
     'fixture-library-builtin': (['--library-shot', '{file}', '--library-search', '-1:'], {}, None),
 }
@@ -79,6 +90,7 @@ SPECIAL = {
     'store-existing': ({'LUMORA_CHOICE_SHOT': '{file}'}, ['--page', '0', '--run', 'Fixture 1 Thru 4;At Color.1;Store Preset 4.1']),
     'load': ({'LUMORA_DIALOG_SHOT': '{file}'}, ['--page', '3', '--run', 'Go Executor 201;Load Cue 3 Executor 201;Load Executor 201']),
     'macro-library': ({'LUMORA_OPEN_MACRO_LIBRARY': '1', 'LUMORA_DIALOG_SHOT': '{file}'}, ['--page', '0']),
+    'curves': ({'LUMORA_OPEN_CURVES': '2', 'LUMORA_DIALOG_SHOT': '{file}'}, ['--page', '5']),
 }
 
 
@@ -88,11 +100,23 @@ def run(binary, args, env_extra, file):
     env.setdefault('LUMORA_SHOT_DELAY', '2500')
     env['LUMORA_WINDOW_SIZE'] = '1500x940'   # the size the crops are for
     env.update({k: v.replace('{file}', file) for k, v in env_extra.items()})
+    client = None
+    if 'CLIENT' in env_extra:   # a second Lumora, joining the session the picture shows
+        cenv = dict(env)
+        cenv.pop('CLIENT', None)
+        cenv['LUMORA_SESSION'] = env_extra['CLIENT']
+        cenv['LUMORA_SHOT_DELAY'] = '15000'
+        client = subprocess.Popen([binary, '--demo', '--screenshot', file + '.client.png', '--page', '8'], env=cenv,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        env.pop('CLIENT', None)
     own = any('{file}' in a for a in args)   # the option saves its own picture
     cmd = [binary, '--demo'] + [a.replace('{file}', file) for a in args]
     if not own and not any(k in env_extra for k in ('LUMORA_EDITOR_SHOT', 'LUMORA_PICKER_SHOT', 'LUMORA_MACRO_SHOT', 'LUMORA_DIALOG_SHOT', 'LUMORA_LINK_SHOT', 'LUMORA_SPLASH_SHOT', 'LUMORA_CHOICE_SHOT')):
         cmd += ['--screenshot', file]
     subprocess.run(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=90)
+    if client:
+        client.kill()
+        client.wait()
 
 
 def main():

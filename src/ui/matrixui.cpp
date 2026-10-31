@@ -99,7 +99,7 @@ void SelectionMatrixView::paintEvent(QPaintEvent *)
         p.setPen(theme::muted);
         p.drawText(rect().adjusted(12, 12, -12, -12), Qt::AlignCenter | Qt::TextWordWrap,
                    tr("Select fixtures: they line up here along X. Next Y (or Grid 0/1) starts the next ones one step down in Y; a group keeps its layout. "
-                      "Drag a box around fixtures to pick them, then drag them to move them."));
+                      "Drag a box around fixtures to pick them, then drag them to move them; dropped on another fixture, they share its place in the order."));
         return;
     }
     int cols = 1, rows = 1;
@@ -120,6 +120,22 @@ void SelectionMatrixView::paintEvent(QPaintEvent *)
             p.drawRoundedRect(cellRect({x, y}), 5, 5);
         }
     const QVector<int> working = show->workingSelection();
+    // Fixtures stacked in one cell are one place in the order: one box, their ids together.
+    const QVector<QVector<int>> places = show->selectionPlaces(sel);
+    QHash<int, int> placeOf;
+    for (int i = 0; i < places.size(); ++i)
+        for (int fid : places[i])
+            placeOf.insert(fid, i);
+    auto label = [&](int fid, bool ghost) {
+        const QVector<int> &pl = places.value(placeOf.value(fid));
+        if (pl.size() < 2)
+            return show->idText(fid);
+        QStringList ids;
+        for (int f : pl)
+            if (!m_dragging || ghost == m_picked.contains(f))
+                ids << show->idText(f);
+        return ids.join('+');
+    };
     auto drawFixture = [&](int fid, int order, const QRect &r, bool ghost) {
         const bool kept = working.contains(fid);
         const bool picked = m_picked.contains(fid);
@@ -131,7 +147,7 @@ void SelectionMatrixView::paintEvent(QPaintEvent *)
         p.setPen(kept || ghost ? theme::text : theme::faint);
         if (cs >= 24)   // tiny cells are just squares (hover for the fixture)
             p.drawText(r.adjusted(cs >= 34 ? 5 : 2, cs >= 34 ? 4 : 2, -2, cs >= 44 ? -14 : -2),
-                       Qt::AlignLeft | Qt::AlignTop | (cs >= 34 ? Qt::AlignTop : Qt::AlignVCenter), show->idText(fid));
+                       Qt::AlignLeft | Qt::AlignTop | (cs >= 34 ? Qt::AlignTop : Qt::AlignVCenter) | Qt::TextWrapAnywhere, label(fid, ghost));
         if (cs >= 44) {
             p.setFont(theme::uiFont(7));
             p.setPen(theme::muted);
@@ -147,13 +163,13 @@ void SelectionMatrixView::paintEvent(QPaintEvent *)
             p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5);
             continue;
         }
-        drawFixture(fid, i, cellRect(show->gridPosition(fid)), false);
+        drawFixture(fid, placeOf.value(fid), cellRect(show->gridPosition(fid)), false);
     }
     if (m_dragging) {   // the picked fixtures where they'd land
         for (int i = 0; i < sel.size(); ++i)
             if (m_picked.contains(sel[i])) {
                 const QPoint g = show->gridPosition(sel[i]) + offset;
-                drawFixture(sel[i], i, cellRect(QPoint(std::max(0, g.x()), std::max(0, g.y()))), true);
+                drawFixture(sel[i], placeOf.value(sel[i]), cellRect(QPoint(std::max(0, g.x()), std::max(0, g.y()))), true);
             }
     }
     if (m_banding) {
@@ -401,6 +417,15 @@ SpreadModifierPanel::SpreadModifierPanel(AppContext *ctx, QWidget *parent) : QWi
     grid->setColumnStretch(1, 1);
     grid->setColumnStretch(2, 1);
     v->addLayout(grid);
+    // The selection in a random order: spreads and effects then run across it at random.
+    auto *shuffleRow = new QHBoxLayout;
+    auto *shuffle = new QPushButton(tr("Randomize Selection"), this);
+    shuffle->setToolTip(tr("Puts the selected fixtures in a random order (and shuffles their places in the selection "
+                           "matrix), so spreads and effects run across them at random. Shuffle on the command line."));
+    shuffleRow->addWidget(shuffle);
+    shuffleRow->addStretch(1);
+    v->addLayout(shuffleRow);
+    connect(shuffle, &QPushButton::clicked, this, [this]() { m_ctx->run(QStringLiteral("Shuffle")); });
     auto *note = new QLabel(tr("They stack: X works along the selection matrix's X, Y along its Y. Clearing the selection "
                                "resets them. To keep them, press Store and tap a slot in the Spreads pool (or Store Spread 5): "
                                "both directions go in, the Y one in the next free slot if they differ; /x or /y stores just one."),

@@ -39,6 +39,41 @@ QImage slotImage(Show *show, int fid, const QString &attribute, double value)
     return s && !s->media.isEmpty() ? mediaImage(show->fixtureType(fid), s->media) : QImage();
 }
 
+QImage presetImage(Show *show, const Preset &preset, const QVector<int> &fids)
+{
+    // These fixtures first (a playback grid row: its group's gobos), then any.
+    if (!fids.isEmpty()) {
+        Preset mine = preset;
+        mine.perFixture.clear();
+        for (int fid : fids)
+            if (preset.perFixture.contains(fid))
+                mine.perFixture.insert(fid, preset.perFixture.value(fid));
+        QSet<QString> types;
+        for (int fid : fids)
+            if (const Fixture *f = show->fixture(fid))
+                types.insert(f->typeId);
+        for (auto it = mine.perType.begin(); it != mine.perType.end();)
+            it = types.contains(it.key()) ? std::next(it) : mine.perType.erase(it);
+        if (!mine.perFixture.isEmpty()) {   // their own values
+            Preset own;
+            own.type = preset.type;
+            own.perFixture = mine.perFixture;
+            if (QImage img = presetImage(show, own); !img.isNull())
+                return img;
+        }
+        // The universal values, read through these fixtures' types.
+        for (const QString &type : types)
+            if (const FixtureType *t = show->library().find(type); t && !t->media.isEmpty()) {
+                Preset one;
+                one.type = preset.type;
+                one.perType.insert(type, preset.perType.value(type, preset.universal));
+                if (QImage img = presetImage(show, one); !img.isNull())
+                    return img;
+            }
+    }
+    return presetImage(show, preset);
+}
+
 QImage presetImage(Show *show, const Preset &preset)
 {
     auto fromType = [&](const QString &typeId, const RawAttr &values) -> QImage {

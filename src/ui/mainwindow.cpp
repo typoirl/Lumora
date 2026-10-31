@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mainwindow.h"
+#include "sessionview.h"
 #include "splash.h"
 #include "controlview.h"
 #include "gotodialog.h"
@@ -142,7 +143,7 @@ QList<StoredView> standardViews()
         {1, QObject::tr("Program"),
          QJsonArray{frameJson(0, 0, 7, 6, {"groups"}), frameJson(7, 0, 17, 6, {"presets"}),
                     frameJson(0, 6, 15, 10, {"fixtures", "help"}), frameJson(15, 6, 9, 6, {"selectionmatrix", "spreadmodifier"}),
-                    frameJson(15, 12, 9, 4, {"spreads"})}},
+                    frameJson(15, 12, 9, 4, {"spreads", "macros"})}},
         {2, QObject::tr("Sequences"), QJsonArray{frameJson(0, 0, 7, 16, {"sequences"}), frameJson(7, 0, 17, 16, {"cues"})}},
         // The rate masters under the effects pool, ten faders to set their speed.
         {3, QObject::tr("Effects"), QJsonArray{frameJson(0, 0, 10, 9, {"effects"}), frameJson(0, 9, 10, 7, {"ratemasters"}),
@@ -251,13 +252,14 @@ MainWindow::MainWindow(AppContext *ctx, int screen, QWidget *parent) : QMainWind
     m_nav = new QButtonGroup(this);
     m_nav->setExclusive(true);
     m_stack = new QStackedWidget(central);
-    const QStringList setupNames = {tr("Patch"), tr("Outputs"), tr("Control")};
+    const QStringList setupNames = {tr("Patch"), tr("Outputs"), tr("Control"), tr("Network")};
     if (m_screen == 1) {
         auto *setupLabel = new QLabel(tr("Setup"), m_rail);
         setupLabel->setProperty("role", "muted");
         setupLabel->setContentsMargins(10, 18, 0, 2);
         rv->addWidget(setupLabel);
-        m_setupPages << new PatchView(ctx, m_stack) << new OutputView(ctx, m_stack) << new ControlView(ctx, m_stack);
+        m_setupPages << new PatchView(ctx, m_stack) << new OutputView(ctx, m_stack) << new ControlView(ctx, m_stack)
+                     << new SessionView(ctx, m_stack);
     }
     for (int i = 0; i < m_setupPages.size(); ++i) {
         auto *b = new QToolButton(m_rail);
@@ -357,9 +359,17 @@ MainWindow::MainWindow(AppContext *ctx, int screen, QWidget *parent) : QMainWind
         }
         refreshTopBar();
         // Programmer edits and playback aren't show data; everything else marks the show as changed.
-        if (m_screen == 1 && !m_loading && (parts & ~(Show::ProgrammerPart | Show::ExecutorsPart)))
+        // A station connected to a primary has the session's show: the primary saves it.
+        if (m_screen == 1 && !m_loading && (parts & ~(Show::ProgrammerPart | Show::ExecutorsPart)) && m_ctx->session->canReplaceShow())
             setDirty(true);
     });
+    // In a session: the title says what this station is; a show from the primary isn't a file here.
+    connect(ctx->session, &Session::changed, this, [this]() { setDirty(m_dirty); });
+    if (m_screen == 1)
+        connect(ctx->session, &Session::showReceived, this, [this]() {
+            m_path.clear();
+            setDirty(false);
+        });
     connect(ctx->midi, &MidiManager::learnStateChanged, this, [this]() {
         refreshTopBar();
         updateBottomBars();
@@ -476,8 +486,11 @@ MainWindow::View *MainWindow::viewById(int id)
 void MainWindow::syncViews(bool reloadAll)
 {
     Show *show = m_ctx->show;
-    if (show->views().isEmpty() && m_screen == 1) {
+    if (show->views().isEmpty() && m_screen == 1 && !m_loading) {
         // A show without views (new, or from an older version) starts with the standard ones.
+        // Not while a show is being read: it's empty for a moment as it starts, and standard
+        // views put in then would stay beside the file's own (a view deleted in the show coming
+        // back, its own views mixed with the standard layouts).
         show->setViews(standardViews());
     }
     QWidget *current = m_stack->currentWidget();
@@ -922,10 +935,20 @@ void MainWindow::showInterfaceSettings()
     auto *cueDelay = seconds(m_ctx->show->defaultCueDelay());
     form->addRow(tr("New cues: fade"), cueFade);
     form->addRow(tr("New cues: delay"), cueDelay);
+    // Lowlight: the rest of the selection while Highlight steps through it.
+    auto *lowlight = new QCheckBox(tr("On"), &d);
+    lowlight->setChecked(m_ctx->show->lowlightOn());
+    {
+        const PresetRef ll = m_ctx->show->lowlightPreset();
+        const Preset *p = ll.second > 0 ? m_ctx->show->preset(ll.first, ll.second) : nullptr;
+        lowlight->setToolTip(p ? tr("Lowlight look: %1 (right-click a preset to change it)").arg(p->name)
+                               : tr("Lowlight look: the highlight values, dimmed (right-click a preset → Use as lowlight)"));
+    }
+    form->addRow(tr("Lowlight"), lowlight);
     for (QWidget *w : std::initializer_list<QWidget *>{scale, execs, encs, liveTime, cueFade, cueDelay})
         w->setFixedWidth(110);
     v->addLayout(form);
-    auto *note = new QLabel(tr("Executors per row (up to 99: 101–199, 201–299…) sets how many an executor window shows by default; encoders per page caps the encoder bar (fewer show when they don't fit). Programmer fade is how long programmer changes take while it's on (ProgFade 3 in a macro sets it too). New cues get the fade and delay set here. These are saved with the show. Interface size is for this computer (it depends on the screen) "
+    auto *note = new QLabel(tr("Executors per row (up to 99: 101–199, 201–299…) sets how many an executor window shows by default; encoders per page caps the encoder bar (fewer show when they don't fit). Programmer fade is how long programmer changes take while it's on (ProgFade 3 in a macro sets it too). New cues get the fade and delay set here. Lowlight dims the rest of the selection while Highlight steps through it (Lowlight On / Off in a macro).  These are saved with the show. Interface size is for this computer (it depends on the screen) "
                              "and applies the next time you open Lumora; larger sizes suit touch screens."), &d);
     note->setProperty("role", "muted");
     note->setWordWrap(true);
@@ -942,6 +965,8 @@ void MainWindow::showInterfaceSettings()
     m_ctx->setEncodersPerPage(encs->value());
     m_ctx->show->setProgFade(liveOn->isChecked(), liveTime->value());
     m_ctx->show->setDefaultCueTimes(cueFade->value(), cueDelay->value());
+    if (lowlight->isChecked() != m_ctx->show->lowlightOn())
+        m_ctx->show->setLowlightOn(lowlight->isChecked());
     if (oldScale != scale->currentData().toInt())
         m_commandBar->showMessage(tr("Interface size changes after you restart Lumora"));
 }
@@ -965,23 +990,26 @@ QWidget *MainWindow::buildTopBar()
     menuButton->setMinimumHeight(30);
     auto *menu = new QMenu(menuButton);
     menu->addAction(tr("New show"), this, [this]() {
-        if (!confirmDiscard())
+        if (!sessionAllowsNewShow() || !confirmDiscard())
             return;
         m_loading = true;
+        m_ctx->session->beginShowLoad();
         m_ctx->show->clearShow();
         m_ctx->midi->fromJson(QJsonObject());
         m_loading = false;
+        syncViews(true);
         m_path.clear();
+        m_ctx->session->showReplaced();
         setDirty(false);
         showWidget(m_setupPages.first());
     });
     menu->addAction(tr("New demo show"), this, [this]() {
-        if (confirmDiscard())
+        if (sessionAllowsNewShow() && confirmDiscard())
             newDemoShow();
     });
     menu->addSeparator();
     menu->addAction(tr("Open…"), this, [this]() {
-        if (!confirmDiscard())
+        if (!sessionAllowsNewShow() || !confirmDiscard())
             return;
         QString p = QFileDialog::getOpenFileName(this, tr("Open show"), showFolder(), tr("Lumora shows (*.lumora)"));
         if (!p.isEmpty())
@@ -1173,8 +1201,18 @@ void MainWindow::refreshTopBar()
 void MainWindow::setDirty(bool d)
 {
     m_dirty = d;
-    setWindowTitle(QStringLiteral("%1%2 — Lumora %3").arg(m_ctx->show->name(), d ? QStringLiteral(" (unsaved)") : QString(),
-                                                          QApplication::applicationVersion()));
+    // What this station is: "Primary", "Client of FOH", "Backup, not connected"…
+    const Session *se = m_ctx->session;
+    QString where = Session::modeTitle(se->mode());
+    if (se->tookOver())
+        where = tr("Backup, took over");
+    else if (se->mode() == Session::Mode::Primary)
+        where = se->state() == Session::State::Hosting ? tr("Primary, hosting %1").arg(se->sessionName()) : where;
+    else
+        where = se->connected() ? tr("%1 of %2").arg(where, se->primaryName()) : tr("%1, not connected").arg(where);
+    where = QStringLiteral(" · ") + where;
+    setWindowTitle(QStringLiteral("%1%2%3 — Lumora %4").arg(m_ctx->show->name(), d ? QStringLiteral(" (unsaved)") : QString(), where,
+                                                            QApplication::applicationVersion()));
     refreshTopBar();
 }
 
@@ -1235,6 +1273,7 @@ bool MainWindow::openShow(const QString &path)
     Splash::status(tr("Loading %1").arg(QFileInfo(path).completeBaseName()));
     QString err;
     m_loading = true;
+    m_ctx->session->beginShowLoad();   // not an edit: nothing to check or send until it's in
     const bool hadOutputs = QSettings().contains("network/outputs");   // before the show adds any
     const bool ok = !doc.isNull() && m_ctx->show->fromJson(doc.object(), &err);
     if (ok) {
@@ -1250,6 +1289,8 @@ bool MainWindow::openShow(const QString &path)
         m_ctx->show->setName(QFileInfo(path).completeBaseName());   // named after its file
     }
     m_loading = false;
+    syncViews(true);   // the show's views (or the standard ones, for a show without any)
+    m_ctx->session->showReplaced();   // its logins, and the stations in the session take it
     if (!ok) {
         QMessageBox::warning(this, tr("Couldn't open"), doc.isNull() ? pe.errorString() : err);
         return false;
@@ -1261,13 +1302,24 @@ bool MainWindow::openShow(const QString &path)
     return true;
 }
 
+bool MainWindow::sessionAllowsNewShow()
+{
+    if (m_ctx->session->canReplaceShow())
+        return true;
+    m_commandBar->showMessage(tr("Connected to %1: the show is the primary's (Setup → Network to leave it)").arg(m_ctx->session->primaryName()));
+    return false;
+}
+
 void MainWindow::newDemoShow()
 {
     Splash::status(tr("Building the demo show"));
     m_loading = true;
+    m_ctx->session->beginShowLoad();
     buildDemoShow(m_ctx);
     m_loading = false;
+    syncViews(true);
     m_path.clear();
+    m_ctx->session->showReplaced();
     setDirty(false);
     if (!m_views.isEmpty())
         showWidget(m_views.first().page);
@@ -1387,7 +1439,7 @@ void buildDemoShow(AppContext *ctx)
         QStringList parts;
         for (int bar = 0; bar < 8; ++bar)
             parts << QStringLiteral("Fixture %1.1 Thru %1.8").arg(21 + bar);
-        storeGroup(parts.join(QStringLiteral(" NextY ")), 3, QObject::tr("Pixel bars"));
+        storeGroup(parts.join(QStringLiteral(" NextY ")), 3, QObject::tr("Pixel Bars"));
     }
     // The blinders 4 × 2: the four along X, top cells at Y 0 and bottom cells at Y 1.
     storeGroup("Fixture 31.1 + 32.1 + 33.1 + 34.1 NextY Fixture 31.2 + 32.2 + 33.2 + 34.2", 4, QObject::tr("Blinders"));
@@ -1408,8 +1460,8 @@ void buildDemoShow(AppContext *ctx)
         add(3, QObject::tr("Together"), [](Spread &m) { m.phaseTo = 0; });
         add(4, QObject::tr("Wings 2"), [](Spread &m) { m.wings = 2; });
         add(5, QObject::tr("Blocks 2"), [](Spread &m) { m.blocks = 2; });
-        add(6, QObject::tr("Middle out"), [](Spread &m) { m.direction = SpreadDirection::Outward; });
-        add(7, QObject::tr("Alternate bars"), [](Spread &m) {
+        add(6, QObject::tr("Middle Out"), [](Spread &m) { m.direction = SpreadDirection::Outward; });
+        add(7, QObject::tr("Alternate Bars"), [](Spread &m) {
             m.every = 2;
             m.onX = false;
             m.onY = true;
@@ -1488,9 +1540,9 @@ void buildDemoShow(AppContext *ctx)
     s->clearAll();
     cl.execute("Group 1");
     s->setAttribute("Zoom", 1.0);   // zoom is a Focus attribute
-    s->storePreset(6, 1, Show::StoreMode::Overwrite, QObject::tr("Zoom wide"));
+    s->storePreset(6, 1, Show::StoreMode::Overwrite, QObject::tr("Zoom Wide"));
     s->setAttribute("Zoom", 0.0);
-    s->storePreset(6, 2, Show::StoreMode::Overwrite, QObject::tr("Zoom narrow"));
+    s->storePreset(6, 2, Show::StoreMode::Overwrite, QObject::tr("Zoom Narrow"));
     s->clearAll();
 
     // Effects: the whole library in the pool, then three for the pixel matrix.
@@ -1519,9 +1571,9 @@ void buildDemoShow(AppContext *ctx)
         s->setEffect(e);
         return e.id;
     };
-    const int across = pixelEffect(QObject::tr("Chase"), QObject::tr("Pixels across"), true, false);
-    const int down = pixelEffect(QObject::tr("Chase"), QObject::tr("Pixels down"), false, true);
-    const int diagonal = pixelEffect(QObject::tr("Rainbow"), QObject::tr("Pixel rainbow"), true, true);
+    const int across = pixelEffect(QObject::tr("Chase"), QObject::tr("Pixels Across"), true, false);
+    const int down = pixelEffect(QObject::tr("Chase"), QObject::tr("Pixels Down"), false, true);
+    const int diagonal = pixelEffect(QObject::tr("Rainbow"), QObject::tr("Pixel Rainbow"), true, true);
 
     // Presets that carry effects: each one is used by a cue below.
     auto effectPreset = [&](const QString &select, const QString &before, const QString &effect, const QString &store) {
@@ -1536,11 +1588,11 @@ void buildDemoShow(AppContext *ctx)
     effectPreset("Group 1", QString(), QObject::tr("Chase"), "Store Dimmer.4 \"Chase\" /universal");
     effectPreset("Group 1", QString(), QObject::tr("Breathe"), "Store Dimmer.5 \"Breathe\" /universal");
     effectPreset("Group 1", QString(), QObject::tr("Rainbow"), "Store Color.15 \"Rainbow\" /universal");
-    effectPreset("Group 1", QString(), QObject::tr("Color swap"), "Store Color.16 \"Color swap\" /universal");
+    effectPreset("Group 1", QString(), QObject::tr("Color Swap"), "Store Color.16 \"Color Swap\" /universal");
     effectPreset("Group 5", "At Position.1", QObject::tr("Circle"), "Store Position.4 \"Circle\" /global");
     effectPreset("Group 5", "At Position.2", QObject::tr("Ballyhoo"), "Store Position.5 \"Ballyhoo\" /global");
-    effectPreset("Group 1", QString(), QObject::tr("Zoom breathe"), "Store Focus.3 \"Zoom breathe\" /universal");
-    effectPreset("Group 4", QString(), QObject::tr("Random strobe"), "Store All.1 \"Random strobe\" /universal");
+    effectPreset("Group 1", QString(), QObject::tr("Zoom Breathe"), "Store Focus.3 \"Zoom Breathe\" /universal");
+    effectPreset("Group 4", QString(), QObject::tr("Random Strobe"), "Store All.1 \"Random Strobe\" /universal");
     s->clearAll();
 
     const PresetRef full{1, 1}, quarter{1, 2};
@@ -1594,12 +1646,13 @@ void buildDemoShow(AppContext *ctx)
             m.lines = lines;
             s->setMacro(m);
         };
-        macro(1, QObject::tr("Blue washes"), "#0050ff", false, {{"ClearAll"}, {"Group 1 At Color.9"}, {"At 100 Fade 0 Thru 3"}});
-        macro(2, QObject::tr("Washes, tap for next"), "#ff7800", true,
+        macro(1, QObject::tr("Blue Washes"), "#0050ff", false, {{"ClearAll"}, {"Group 1 At Color.9"}, {"At 100 Fade 0 Thru 3"}});
+        macro(2, QObject::tr("Washes, Tap for Next"), "#ff7800", true,
               {{"Go Executor 201", MacroWait::Wait}, {"Go Executor 201", MacroWait::Wait}, {"Off Executor 201"}});
-        macro(3, QObject::tr("Profiles in"), "#a0ff00", false,
+        macro(3, QObject::tr("Profiles In"), "#a0ff00", false,
               {{"ClearAll"}, {"Group 2 At 100"}, {"Attribute Blade1A At 30"}, {"Attribute Blade3A At 30"}});
-        macro(4, QObject::tr("Profiles to the audience"), "#e0a030", false, {{"Goto Cue 3 Executor 202"}});
+        macro(4, QObject::tr("Profiles to the Audience"), "#e0a030", false, {{"Goto Cue 3 Executor 202"}});
+        macro(5, QObject::tr("All Sequences Off"), "#ef6b5b", false, {{"Off Sequence 1 Thru 4"}});
     }
 
     // The cue lists, named and colored, on faders 201–204.
@@ -1613,7 +1666,7 @@ void buildDemoShow(AppContext *ctx)
         const SeqInfo info[4] = {
             {"Washes", "#3d7be0", {"Blue wash", "Red and orange", "Rainbow circle", "Chase", "Breathing swap"}, {2, 3, 2, 1.5, 3}},
             {"Profiles", "#e0a030", {"Center dots", "Fan with a prism", "Ballyhoo"}, {2, 2.5, 3}},
-            {"Pixel bars", "#30c0a0", {"White chase across", "Blue chase down", "Rainbow corner to corner", "Alternate bars"}, {1, 2, 3, 1}},
+            {"Pixel Bars", "#30c0a0", {"White chase across", "Blue chase down", "Rainbow corner to corner", "Alternate Bars"}, {1, 2, 3, 1}},
             {"Blinders", "#f0f0f0", {"Blinders"}, {0}},
         };
         for (int sid = 1; sid <= 4; ++sid) {
@@ -1626,6 +1679,10 @@ void buildDemoShow(AppContext *ctx)
             for (int i = 0; i < q.cues.size() && i < info[sid - 1].cues.size(); ++i) {
                 q.cues[i].name = QString::fromLatin1(info[sid - 1].cues[i]);
                 q.cues[i].fade = info[sid - 1].fades[i];
+            }
+            if (sid == 1 && q.cues.size() >= 3) {   // notes for the playback notes window
+                q.cues[0].notes = QObject::tr("Walk-in: wait for the house lights to go out");
+                q.cues[2].notes = QObject::tr("Go on the first drum hit");
             }
             if (sid == 3 && q.cues.size() >= 4) {
                 q.cues[1].trigger = CueTrigger::Wait;   // eight seconds after the white chase, by itself
@@ -1735,6 +1792,8 @@ void buildDemoShow(AppContext *ctx)
         object(QStringLiteral("Executor 1.204"), 784, 296);
         object(QStringLiteral("Macro 1"), 640, 352);
         object(QStringLiteral("Macro 3"), 784, 352);
+        object(QStringLiteral("Macro 5"), 640, 440);   // at the bottom: every sequence off
+        plot.items.last().rect.setWidth(272);
         s->setPlot(plot);
     }
     s->setSelectedSequence(1);

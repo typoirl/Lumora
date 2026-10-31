@@ -1215,11 +1215,42 @@ void evaluateEffect(const Show &show, const Effect &effect, const EffectInstance
     };
     const QVector<double> px = effect.axisX ? along(false, gi.cols) : QVector<double>();
     const QVector<double> py = effect.axisY ? along(true, gi.rows) : QVector<double>();
+    // The layout each axis uses, as such (for a Random direction on both, below).
+    auto layoutOf = [&](bool down) -> Layout {
+        auto fromSpread = [](const Spread &sp) {
+            return Layout{(sp.phaseTo - sp.phaseFrom) / 360.0, sp.phaseFrom / 360.0, sp.blocks, sp.groups, sp.wings, sp.direction, sp.id + 7};
+        };
+        if (down && inst.hasLayoutY)
+            return fromSpread(inst.layoutY);
+        if (!down && inst.hasLayout)
+            return fromSpread(inst.layout);
+        if (pool && inst.spread < 0)
+            return fromSpread(*pool);
+        return Layout{(inst.spread >= 0 ? inst.spread : effect.spread) / 360.0, 0.0, effect.blocks, effect.groups, effect.wings,
+                      effect.direction, effect.id};
+    };
     QVector<double> positions(n, 0.0);
-    for (int i = 0; i < n; ++i)
+    // Both ways on fixtures in a single line (one row, or one column) is just that line: the
+    // whole cycle along it, not half of it (there's no second direction to share it with).
+    const bool both = effect.axisX && effect.axisY && gi.cols > 1 && gi.rows > 1;
+    const bool xOnly = effect.axisX && (!effect.axisY || gi.rows <= 1);
+    // Random both ways: every place in the matrix its own phase, shuffled over the whole grid and
+    // spaced evenly through the cycle (not a random column plus a random row, which bunches up
+    // in the middle and moves whole rows and columns together).
+    if (both) {
+        const Layout lx = layoutOf(false), ly = layoutOf(true);
+        if (lx.direction == SpreadDirection::Random || ly.direction == SpreadDirection::Random) {
+            Layout whole = lx.direction == SpreadDirection::Random ? lx : ly;
+            const QVector<double> pos = layoutPositions(whole, gi.cols * gi.rows);
+            for (int i = 0; i < n; ++i)
+                positions[i] = pos.value(gi.row[i] * gi.cols + gi.col[i]);
+        }
+    }
+    const bool randomWhole = both && (layoutOf(false).direction == SpreadDirection::Random || layoutOf(true).direction == SpreadDirection::Random);
+    for (int i = 0; i < n && !randomWhole; ++i)
         // Both ways: the two phases added, across the effect's range (one sweep corner to corner).
-        positions[i] = effect.axisX && effect.axisY ? (px.value(gi.col[i]) + py.value(gi.row[i])) / 2.0
-                       : effect.axisX              ? px.value(gi.col[i])
+        positions[i] = both                        ? (px.value(gi.col[i]) + py.value(gi.row[i])) / 2.0
+                       : xOnly                     ? px.value(gi.col[i])
                        : effect.axisY              ? py.value(gi.row[i])
                                                    : 0.0;
     const double size = std::max(0.0, inst.size);

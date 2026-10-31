@@ -20,6 +20,7 @@
 #include "historyview.h"
 #include "macrosui.h"
 #include "plotsui.h"
+#include "playbackgrid.h"
 #include "playbackmonitor.h"
 #include "keypad.h"
 #include "outputview.h"
@@ -819,6 +820,10 @@ PresetsPanel::PresetsPanel(AppContext *ctx, QWidget *parent) : PoolPanel(tr("Pre
                           [show, type, id, layer]() { show->storePreset(type, id, Show::StoreMode::Merge, QString(), layer); });
         }
         ed->addSection(QString());
+        const bool isLowlight = show->lowlightPreset() == PresetRef{type, id};
+        ed->addAction(isLowlight ? tr("✓  Lowlight look (tap for the default)") : tr("Use as lowlight"), [this, type, id, isLowlight]() {
+            m_ctx->run(isLowlight ? QStringLiteral("Lowlight Default") : QStringLiteral("Lowlight Preset %1.%2").arg(type).arg(id));
+        });
         ed->addAction(tr("Delete"), [show, type, id]() { show->deletePreset(type, id); }, QIcon(), true);
         ed->popup(pos);
     });
@@ -916,6 +921,9 @@ const QList<PanelType> &panelTypes()
         {"help", QObject::tr("Help"), [](AppContext *c, QWidget *p) -> QWidget * { return new HelpView(c, p); }},
         {"midi", QObject::tr("Control (MIDI and OSC)"), [](AppContext *c, QWidget *p) -> QWidget * { return new ControlView(c, p); }},
         {"playbackmonitor", QObject::tr("Playback monitor"), [](AppContext *c, QWidget *p) -> QWidget * { return new PlaybackMonitor(c, p); }},
+        {"playbacknotes", QObject::tr("Playback notes"), [](AppContext *c, QWidget *p) -> QWidget * { return new PlaybackNotes(c, p); }},
+        {"playbackgrid", QObject::tr("Playback Grid"), [](AppContext *c, QWidget *p) -> QWidget * { return new PlaybackGrid(c, p); }},
+        {"playbackcontrols", QObject::tr("Playback Grid Controls"), [](AppContext *c, QWidget *p) -> QWidget * { return new PlaybackControls(c, p); }},
         {"history", QObject::tr("Command history"), [](AppContext *c, QWidget *p) -> QWidget * { return new HistoryView(c, p); }},
         {"keypad", QObject::tr("Command keys"), [](AppContext *c, QWidget *p) -> QWidget * { return new CommandKeypad(c, true, p); }},
         {"sequences", QObject::tr("Sequences"), [](AppContext *c, QWidget *p) -> QWidget * { return new SequencePool(c, p); }},
@@ -1674,7 +1682,10 @@ void Workspace::showAddMenu(const QPoint &globalPos, PanelFrame *into, const QPo
                 notifyEdited();
                 emit panelsChanged();
             } else {
-                addPanel(id, cell.x() >= 0 ? growFrom(cell, 8, 6) : QRect());
+                // Some windows want more room to start with than the usual 8 × 6 cells.
+                static const QHash<QString, QSize> sizes = {{"playbackcontrols", QSize(14, 5)}, {"playbackgrid", QSize(16, 6)}};
+                const QSize want = sizes.value(id, QSize(8, 6));
+                addPanel(id, cell.x() >= 0 ? growFrom(cell, want.width(), want.height()) : QRect());
             }
         });
     }

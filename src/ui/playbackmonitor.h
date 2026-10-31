@@ -56,4 +56,24 @@ private:
     QString m_signature;
 };
 
+// Playback notes: the note of the last cue played back that had one, large. A cue without a note
+// leaves it as it was; a cue with one shows it as soon as it starts. The text size is a window
+// option (right-click the tab).
+class PlaybackNotes : public QWidget, public PanelOptions {
+    Q_OBJECT
+public:
+    explicit PlaybackNotes(AppContext *ctx, QWidget *parent = nullptr);
+
+    QJsonObject saveOptions() const override;
+    void loadOptions(const QJsonObject &o) override;
+    void buildOptions(QuickEditor *editor) override;
+
+private:
+    void refresh();
+    AppContext *m_ctx;
+    QLabel *m_from = nullptr;
+    QLabel *m_note = nullptr;
+    int m_size = 18;
+};
+
 } // namespace lumora

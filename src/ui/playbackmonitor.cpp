@@ -405,4 +405,58 @@ void PlaybackMonitor::buildOptions(QuickEditor *ed)
     ed->addWidget(list);
 }
 
+PlaybackNotes::PlaybackNotes(AppContext *ctx, QWidget *parent) : QWidget(parent), m_ctx(ctx)
+{
+    auto *v = new QVBoxLayout(this);
+    v->setContentsMargins(14, 10, 14, 10);
+    v->setSpacing(6);
+    m_from = new QLabel(this);
+    m_from->setProperty("role", "muted");
+    m_from->setFont(theme::uiFont(9, QFont::DemiBold));
+    v->addWidget(m_from);
+    m_note = new QLabel(this);
+    m_note->setWordWrap(true);
+    m_note->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_note->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    v->addWidget(m_note, 1);
+    connect(ctx->show, &Show::noteShown, this, &PlaybackNotes::refresh);
+    refresh();
+}
+
+void PlaybackNotes::refresh()
+{
+    const Show::CueNote &n = m_ctx->show->lastNote();
+    m_note->setFont(theme::uiFont(m_size, QFont::Medium));
+    if (n.text.isEmpty()) {
+        m_from->setText(tr("Playback notes"));
+        m_note->setText(tr("A cue's note shows here as soon as the cue starts, and stays until a cue with a note of its own."));
+        m_note->setStyleSheet(QStringLiteral("color: %1;").arg(theme::faint.name()));
+        return;
+    }
+    const QString seq = n.sequenceName.isEmpty() ? tr("Sequence %1").arg(n.sequenceId) : n.sequenceName;
+    m_from->setText(n.cueName.isEmpty() ? tr("%1 · Cue %2").arg(seq, n.cue) : tr("%1 · Cue %2  %3").arg(seq, n.cue, n.cueName));
+    m_note->setText(n.text);
+    m_note->setStyleSheet(QStringLiteral("color: %1;").arg(theme::text.name()));
+}
+
+QJsonObject PlaybackNotes::saveOptions() const
+{
+    return {{"size", m_size}};
+}
+
+void PlaybackNotes::loadOptions(const QJsonObject &o)
+{
+    m_size = std::clamp(o["size"].toInt(18), 8, 72);
+    refresh();
+}
+
+void PlaybackNotes::buildOptions(QuickEditor *editor)
+{
+    editor->addNumber(tr("Text size"), 8, 72, m_size, [this](int n) {
+        m_size = n;
+        refresh();
+        panelStateChanged(this);
+    });
+}
+
 } // namespace lumora

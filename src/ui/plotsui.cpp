@@ -747,6 +747,28 @@ int PlotCanvas::itemAt(const QPointF &w, bool includeBackground) const
     return -1;
 }
 
+bool PlotCanvas::placePending(const QPointF &at)
+{
+    QString line = m_ctx->commandLine().simplified();
+    const QStringList words = line.split(' ', Qt::SkipEmptyParts);
+    if (words.size() < 2 || words[0].size() < 2 || !QStringLiteral("assign").startsWith(words[0].toLower()))
+        return false;
+    static const QStringList placeable = {"fixture", "fix", "f", "channel", "ch", "group", "g", "preset", "p", "image", "img",
+                                          "sequence", "seq", "macro", "effect", "fx", "view", "spread", "plot", "ratemaster", "rm"};
+    const QString what = words[1].toLower();
+    bool number = false;
+    what.section('.', 0, 0).toDouble(&number);
+    // "Color.3", "Position.1": a preset by its pool's name.
+    const bool presetName = what.contains('.') && !number;
+    if (!placeable.contains(what) && !number && !presetName)
+        return false;
+    if (line.endsWith(QLatin1String(" At"), Qt::CaseInsensitive))
+        line.chop(3);
+    m_ctx->setCommandLine(QString());
+    m_ctx->run(QStringLiteral("%1 At Plot %2 X %3 Y %4").arg(line).arg(m_plotId).arg(at.x(), 0, 'f', 1).arg(at.y(), 0, 'f', 1));
+    return true;
+}
+
 void PlotCanvas::tapObject(const QString &object)
 {
     Show *show = m_ctx->show;
@@ -809,6 +831,12 @@ void PlotCanvas::mousePressEvent(QMouseEvent *ev)
     if (ev->button() != Qt::LeftButton)
         return;
     const int hit = itemAt(ev->position(), m_editing);
+    // "Assign Fixture 1 Thru 4" (or a group, preset, image, any pool object) waiting on the command
+    // line: a tap puts it here, the first where the tap was and the rest to its right. A tap on an
+    // executor tile still takes the executor (Assign Sequence 2 At, then the executor).
+    if (!(hit >= 0 && pl->items[hit].kind == PlotItem::Object && pl->items[hit].object.startsWith(QLatin1String("Executor")))
+        && placePending(toPlot(ev->position())))
+        return;
     if (!m_editing) {
         if (hit >= 0 && !pl->items[hit].link.isEmpty()) {
             tapLink(pl->items[hit].link);

@@ -235,12 +235,15 @@ void ExecutorStrip::paintEvent(QPaintEvent *)
     p.setPen(theme::muted);
     p.drawText(h.adjusted(2, 0, -2, 0), Qt::AlignLeft | Qt::AlignTop, QString::number(m_number));
     const ExecKind k = executorKind(m_number, e);
+    const Group *inhibit = e && e->inhibitGroup ? show->group(e->inhibitGroup) : nullptr;
     if (e && !e->isEmpty() && k != ExecKind::Button)
-        p.drawText(h.adjusted(2, 0, -2, 0), Qt::AlignRight | Qt::AlignTop, faderLabel(e->faderFn));
+        p.drawText(h.adjusted(2, 0, -2, 0), Qt::AlignRight | Qt::AlignTop, e->inhibitGroup ? tr("Inhibit") : faderLabel(e->faderFn));
     const RateMaster *rate = e && e->rateMaster ? show->rateMaster(e->rateMaster) : nullptr;
     p.setFont(theme::uiFont(10, QFont::DemiBold));
-    p.setPen(seq || rate ? theme::text : theme::faint);
-    const QString title = seq ? seq->name : rate ? rate->displayName() : tr("Empty");
+    p.setPen(seq || rate || inhibit ? theme::text : theme::faint);
+    const QString title = seq ? seq->name : rate ? rate->displayName()
+                        : inhibit ? (inhibit->name.isEmpty() ? tr("Group %1").arg(inhibit->id) : inhibit->name)
+                        : e && e->inhibitGroup ? tr("Group %1 (gone)").arg(e->inhibitGroup) : tr("Empty");
     QRect titleRect(h.left() + 2, h.top() + 14, h.width() - 4, 18);
     if (seq) {
         // The sequence number, small and grey like the executor number, right after the name.
@@ -256,6 +259,14 @@ void ExecutorStrip::paintEvent(QPaintEvent *)
         p.drawText(QPoint(titleRect.left() + nameW + 4, baseline), seqNo);
     } else {
         p.drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter, p.fontMetrics().elidedText(title, Qt::ElideRight, titleRect.width()));
+    }
+    if (e && e->inhibitGroup) {
+        // An inhibit master: how much of the group's intensity it lets through.
+        QRect line(h.left() + 2, h.top() + 33, h.width() - 4, 16);
+        p.setFont(theme::uiFont(9));
+        p.setPen(e->fader < 1.0 ? theme::programmer : theme::muted);
+        p.drawText(line, Qt::AlignLeft | Qt::AlignVCenter,
+                   p.fontMetrics().elidedText(tr("Inhibit · %1 %").arg(std::lround(e->fader * 100)), Qt::ElideRight, line.width()));
     }
     if (rate) {
         // A rate master: its mode where the cue would be, its value in the live color.
@@ -324,7 +335,8 @@ void ExecutorStrip::paintEvent(QPaintEvent *)
         QRect b = buttonRect(i);
         static const ButtonFn faderKeys[3] = {ButtonFn::Go, ButtonFn::GoBack, ButtonFn::Off};
         const ButtonFn fn = e ? e->buttons[i] : k == ExecKind::Encoder ? ButtonFn::Toggle : k == ExecKind::Fader ? faderKeys[i] : ButtonFn::Go;
-        const bool lit = rate ? (e->rateKeys[i] == RateKey::Freeze ? rate->frozen : e->buttonDown[i]) : e && executorButtonLit(*e, i);
+        const bool lit = rate ? (e->rateKeys[i] == RateKey::Freeze ? rate->frozen : e->buttonDown[i])
+                              : e && !e->inhibitGroup && executorButtonLit(*e, i);
         const bool down = m_pressed == i;
         p.setPen(QPen(lit ? theme::live : theme::line, 1));
         p.setBrush(down ? QColor(0x36, 0x3d, 0x49) : lit ? QColor(0x3a, 0x32, 0x20) : theme::raised);
@@ -337,7 +349,7 @@ void ExecutorStrip::paintEvent(QPaintEvent *)
                                          : rk == RateKey::Freeze ? tr("Freeze") : QStringLiteral("–"));
         } else {
             p.setPen(fn == ButtonFn::None || !seq ? theme::faint : lit ? theme::live : theme::text);
-            p.drawText(b, Qt::AlignCenter, fn == ButtonFn::None ? QStringLiteral("–") : buttonFnName(fn));
+            p.drawText(b, Qt::AlignCenter, fn == ButtonFn::None || (e && e->inhibitGroup) ? QStringLiteral("–") : buttonFnName(fn));
         }
         drawMidiDot(b, i);
         drawLearnOutline(b, i);
@@ -795,6 +807,14 @@ void ExecutorStrip::contextMenuEvent(QContextMenuEvent *ev)
         show->assignSequence(id, page, m_number);
     });
 
+    if (m_number >= 200 && !show->groups().isEmpty()) {
+        // An inhibit master: the fader limits a group's intensity.
+        QMenu *inhibitMenu = menu.addMenu(tr("Assign inhibit master"));
+        for (const Group &g : show->groups()) {
+            QAction *a = inhibitMenu->addAction(QStringLiteral("%1  %2").arg(g.id).arg(g.name));
+            connect(a, &QAction::triggered, this, [=]() { show->assignInhibitGroup(g.id, page, m_number); });
+        }
+    }
     QMenu *rates = menu.addMenu(tr("Assign rate master"));
     for (const RateMaster &rm : show->rateMasters()) {
         QAction *a = rates->addAction(QStringLiteral("%1  %2  ·  %3").arg(rm.id).arg(rm.displayName(), rateModeName(rm.mode)));
@@ -852,7 +872,7 @@ void ExecutorStrip::contextMenuEvent(QContextMenuEvent *ev)
             }
         }
     }
-    if (k != ExecKind::Button && !e.rateMaster) {
+    if (k != ExecKind::Button && !e.rateMaster && !e.inhibitGroup) {
         QMenu *fader = menu.addMenu(k == ExecKind::Encoder ? tr("Encoder function") : tr("Fader function"));
         for (FaderFn f : {FaderFn::Master, FaderFn::XFade, FaderFn::Temp}) {
             QAction *a = fader->addAction(faderLabel(f));
@@ -866,7 +886,7 @@ void ExecutorStrip::contextMenuEvent(QContextMenuEvent *ev)
     }
     const int nButtons = buttonCount();
     auto buttonTitle = [k](int) { return k == ExecKind::Encoder ? tr("Push function") : tr("Button function"); };
-    for (int i = 0; i < nButtons && !e.rateMaster; ++i) {
+    for (int i = 0; i < nButtons && !e.rateMaster && !e.inhibitGroup; ++i) {
         QMenu *bm = menu.addMenu(buttonTitle(i));
         for (ButtonFn fn : allButtonFns()) {
             QAction *a = bm->addAction(buttonFnName(fn));

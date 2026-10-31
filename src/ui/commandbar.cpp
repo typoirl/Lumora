@@ -15,6 +15,8 @@
 #include <QLineEdit>
 #include <QRegularExpression>
 
+#include <cmath>
+
 namespace lumora {
 
 CommandBar::CommandBar(AppContext *ctx, QWidget *parent) : QWidget(parent), m_ctx(ctx)
@@ -37,6 +39,18 @@ CommandBar::CommandBar(AppContext *ctx, QWidget *parent) : QWidget(parent), m_ct
     m_feedback->setProperty("role", "muted");
     m_feedback->setMinimumWidth(260);
     h->addWidget(m_feedback, 2);
+
+    // Bottom right: the user logged in on this station. Green: working as it should (a primary
+    // hosting, a station connected); gray: a primary on its own; red: not connected; yellow:
+    // something else (nobody logged in, a slow primary, a backup that took over).
+    m_user = new QLabel(this);
+    m_user->setFont(theme::uiFont(10, QFont::DemiBold));
+    m_user->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    h->addWidget(m_user);
+    connect(ctx->session, &Session::healthChanged, this, &CommandBar::refreshUser);
+    connect(ctx->session, &Session::loginChanged, this, &CommandBar::refreshUser);
+    connect(ctx->session, &Session::changed, this, &CommandBar::refreshUser);
+    refreshUser();
 
     connect(m_input, &QLineEdit::returnPressed, this, &CommandBar::execute);
     connect(m_input, &QLineEdit::textChanged, ctx, &AppContext::noteCommandLine);
@@ -261,6 +275,32 @@ void CommandBar::pressKey(const QString &key)
         m_ctx->run(key);
         return;
     }
+    // After "Cue" (Store Cue, Goto Cue…), Next and Last fill in a cue number: Last the highest
+    // in the sequence, Next (when storing) the one after it. Enter then runs it.
+    if ((key == QLatin1String("Next") || key == QLatin1String("Last"))) {
+        static const QRegularExpression cueAtEnd(QStringLiteral("\\b(cue|q)\\s*$"), QRegularExpression::CaseInsensitiveOption);
+        const QString line = t.trimmed();
+        const bool storing = line.startsWith(QLatin1String("st"), Qt::CaseInsensitive)
+                             || line.startsWith(QLatin1String("record"), Qt::CaseInsensitive);
+        if (cueAtEnd.match(line).hasMatch() && (key == QLatin1String("Last") || storing)) {
+            int seq = m_ctx->show->selectedSequence();
+            static const QRegularExpression named(QStringLiteral("\\b(?:sequence|seq|s)\\s+(\\d+)"), QRegularExpression::CaseInsensitiveOption);
+            if (const auto m = named.match(line); m.hasMatch())
+                seq = m.captured(1).toInt();
+            const Sequence *sq = m_ctx->show->sequence(seq);
+            const double last = sq && !sq->cues.isEmpty() ? sq->cues.last().number : 0.0;
+            if (key == QLatin1String("Last") && last <= 0.0) {
+                showMessage(tr("Sequence %1 has no cues yet").arg(seq), true);
+                return;
+            }
+            Cue c;
+            c.number = key == QLatin1String("Next") ? std::floor(last) + 1.0 : last;
+            m_input->setText(line + QLatin1Char(' ') + c.displayNumber());
+            m_input->end(false);
+            m_input->setFocus();
+            return;
+        }
+    }
     // Next, Prev and Select Last act on the selection right away, whatever is half typed.
     if (key == QLatin1String("Next") || key == QLatin1String("Prev") || key == QLatin1String("Last")) {
         m_ctx->run(key);
@@ -350,6 +390,22 @@ bool CommandBar::eventFilter(QObject *obj, QEvent *ev)
         }
     }
     return QWidget::eventFilter(obj, ev);
+}
+
+void CommandBar::refreshUser()
+{
+    const Session *se = m_ctx->session;
+    QColor c;
+    switch (se->health()) {
+    case Session::Health::Off: c = theme::faint; break;
+    case Session::Health::Good: c = QColor(0x56, 0xb8, 0x70); break;
+    case Session::Health::Warning: c = QColor(0xe8, 0xc5, 0x47); break;
+    case Session::Health::Bad: c = QColor(0xef, 0x6b, 0x5b); break;
+    }
+    m_user->setText(QStringLiteral("● %1").arg(!se->shownUser().isEmpty() ? se->shownUser() : tr("Not logged in")));
+    m_user->setStyleSheet(QStringLiteral("color: %1;").arg(c.name()));
+    m_user->setToolTip(tr("%1\nUser: %2 (%3)\nSetup → Network")
+                           .arg(se->healthText(), se->loggedIn() ? se->user() : tr("nobody"), rightsName(se->rights())));
 }
 
 } // namespace lumora

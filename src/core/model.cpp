@@ -37,6 +37,12 @@ QJsonObject Fixture::toJson() const
         o["invertPan"] = true;
     if (invertTilt)
         o["invertTilt"] = true;
+    if (!curves.isEmpty()) {
+        QJsonObject cv;
+        for (auto it = curves.begin(); it != curves.end(); ++it)
+            cv[it.key()] = it.value();
+        o["curves"] = cv;
+    }
     return o;
 }
 
@@ -51,6 +57,10 @@ Fixture Fixture::fromJson(const QJsonObject &o)
     f.address = o["address"].toInt(1);
     f.invertPan = o["invertPan"].toBool();
     f.invertTilt = o["invertTilt"].toBool();
+    const QJsonObject cv = o["curves"].toObject();
+    for (auto it = cv.begin(); it != cv.end(); ++it)
+        if (it.value().toInt() > 0)
+            f.curves.insert(it.key(), it.value().toInt());
     return f;
 }
 
@@ -658,18 +668,29 @@ PlaybackState playbackFromJson(const QJsonObject &o)
 }
 } // namespace
 
-QJsonObject Executor::toJson() const
+QJsonObject Executor::toJson(bool withPlayback, bool live) const
 {
     QJsonObject o{{"page", page}, {"number", number}, {"sequence", sequenceId},
                   {"buttons", QJsonArray{buttonFnName(buttons[0]), buttonFnName(buttons[1]), buttonFnName(buttons[2])}},
                   {"fader", faderFnName(faderFn)}, {"level", fader},
                   {"autoStart", autoStart}, {"autoStop", autoStop}, {"kind", execKindName(kind)}};
+    if (inhibitGroup)
+        o["inhibitGroup"] = inhibitGroup;
     if (rateMaster) {
         o["rateMaster"] = rateMaster;
         o["rateKeys"] = QJsonArray{rateKeyName(rateKeys[0]), rateKeyName(rateKeys[1]), rateKeyName(rateKeys[2])};
     }
-    if (sequenceId && (pb().isOn() || pb().loadedIndex >= 0))
-        o["playback"] = playbackToJson(pb());
+    if (withPlayback && sequenceId && (pb().isOn() || pb().loadedIndex >= 0 || live)) {
+        QJsonObject p = playbackToJson(pb());
+        if (live) {
+            p["tempShown"] = pb().tempShown;
+            p["tempFrom"] = pb().tempFrom;
+        }
+        o["playback"] = p;
+    }
+    if (live) {
+        o["held"] = QJsonArray{flashHeld, tempHeld, swopHeld, flashStartedPlayback, buttonDown[0], buttonDown[1], buttonDown[2]};
+    }
     return o;
 }
 
@@ -680,6 +701,7 @@ Executor Executor::fromJson(const QJsonObject &o)
     e.number = o["number"].toInt(201);
     e.sequenceId = o["sequence"].toInt();
     e.rateMaster = e.sequenceId ? 0 : std::clamp(o["rateMaster"].toInt(0), 0, 10);
+    e.inhibitGroup = e.sequenceId || e.rateMaster ? 0 : std::max(0, o["inhibitGroup"].toInt(0));
     const QJsonArray rk = o["rateKeys"].toArray();
     for (int i = 0; i < 3 && i < rk.size(); ++i)
         e.rateKeys[i] = rateKeyFromName(rk[i].toString());
@@ -691,8 +713,20 @@ Executor Executor::fromJson(const QJsonObject &o)
     e.autoStart = o["autoStart"].toBool(true);
     e.autoStop = o["autoStop"].toBool(true);
     e.kind = execKindFromName(o["kind"].toString());
-    if (e.sequenceId && o.contains("playback"))
-        *e.state = playbackFromJson(o["playback"].toObject());
+    if (e.sequenceId && o.contains("playback")) {
+        const QJsonObject p = o["playback"].toObject();
+        *e.state = playbackFromJson(p);
+        e.state->tempShown = p["tempShown"].toDouble(-1.0);
+        e.state->tempFrom = p["tempFrom"].toDouble(-1.0);
+    }
+    if (const QJsonArray held = o["held"].toArray(); held.size() >= 7) {
+        e.flashHeld = held[0].toBool();
+        e.tempHeld = held[1].toBool();
+        e.swopHeld = held[2].toBool();
+        e.flashStartedPlayback = held[3].toBool();
+        for (int b = 0; b < 3; ++b)
+            e.buttonDown[b] = held[4 + b].toBool();
+    }
     return e;
 }
 

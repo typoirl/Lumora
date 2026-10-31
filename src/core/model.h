@@ -31,6 +31,8 @@ struct Fixture {
     // Hung the other way round: these run the pan or tilt DMX backwards (saved with the patch).
     bool invertPan = false;
     bool invertTilt = false;
+    // Curves (see curves.h) by attribute: "Dimmer" for its intensity. None: linear.
+    QMap<QString, int> curves = {};
     int master = 0;
     int cell = 0;      // slot: 1… in the fixture type's order
     int head = 0;
@@ -239,6 +241,10 @@ struct Executor {
     int number = 201;   // 101… buttons, 201… faders, 301… encoders, 401… any (see executorKind)
     int sequenceId = 0;
     int rateMaster = 0;   // instead of a sequence: this executor controls rate master 1–10
+    // Instead of a sequence: an inhibit master for this group. Its fader limits the group's
+    // intensity: at full it does nothing, pulled down it takes the group's lights down with it,
+    // whatever plays them (programmer included). Faders and encoders only (200s, 300s, 400s).
+    int inhibitGroup = 0;
     ButtonFn buttons[3] = {ButtonFn::Go, ButtonFn::GoBack, ButtonFn::Off};
     RateKey rateKeys[3] = {RateKey::Learn, RateKey::Reset, RateKey::Freeze};   // its keys for a rate master
     FaderFn faderFn = FaderFn::Master;
@@ -258,8 +264,10 @@ struct Executor {
     bool flashStartedPlayback = false;
     bool buttonDown[3] = {false, false, false};
 
-    bool isEmpty() const { return sequenceId == 0 && rateMaster == 0; }
-    QJsonObject toJson() const;
+    bool isEmpty() const { return sequenceId == 0 && rateMaster == 0 && inhibitGroup == 0; }
+    // withPlayback: what's running (a show file keeps it); live: the held keys too, for the
+    // stations of a session (never saved).
+    QJsonObject toJson(bool withPlayback = true, bool live = false) const;
     static Executor fromJson(const QJsonObject &o);
 };
 

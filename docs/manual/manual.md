@@ -91,7 +91,7 @@ Lumora installs into *Program Files\Lumora*. The Start menu also has **Lumora Us
 
 ### Updating
 
-Run the installer for the new version. It replaces the old version in place: there's no need to uninstall first. Your shows, settings (outputs, interface, MIDI mappings) and downloaded fixture types are kept, because they live in your own user folders rather than in Program Files.
+Run the installer for the new version. It replaces the old version in place: there's no need to uninstall first. That goes for test builds too: a build with a letter after the version (a.7.2.3a, a.7.2.3b…) installs over the version before it, and the next version installs over the build. Your shows, settings (outputs, interface, MIDI mappings) and downloaded fixture types are kept, because they live in your own user folders rather than in Program Files.
 
 Check which version you have under **Show → User guide** (the cover page) or in Windows' **Settings → Apps → Installed apps**.
 
@@ -171,16 +171,17 @@ The demo show is a small rig with everything already made, to try things on.
 | --- | --- | --- | --- |
 | 8 moving washes (RGBW, zoom) | 1–8 | 1 Washes | 201 **Washes** |
 | 4 profiles (framing shutters, gobos, prism, frost) | 11–14 | 2 Profiles | 202 **Profiles** |
-| 8 pixel bars of 8 cells | 21–28 (cells 21.1–28.8) | 3 Pixel bars, an 8 × 8 [selection matrix](#selection-matrix) | 203 **Pixel bars** |
+| 8 pixel bars of 8 cells | 21–28 (cells 21.1–28.8) | 3 Pixel Bars, an 8 × 8 [selection matrix](#selection-matrix) | 203 **Pixel Bars** |
 | 4 two-cell blinders | 31–34 (cells 31.1–34.2) | 4 Blinders, 4 × 2 | 204 **Blinders**: hold its **Temp** key |
 
 Group 5, **Movers**, is the washes and profiles together.
 
 - **The cue lists** run on the faders 201–204, whose keys are **Go**, **GoBack** and **Off**. The blinders' executor has only a **Temp** key: hold it and they come on with a random strobe; let go and they fall away over 0.7 seconds (the cue list's Off fade).
-- **Blueprint lines**: every cue is built from lines of a group and presets, and the presets that carry effects are all in use: Dimmer **Chase** and **Breathe**, Color **Rainbow** and **Color swap**, Position **Circle** and **Ballyhoo**, Focus **Zoom breathe** and All **Random strobe**. Several lines lay them out with a spread: Odd and Even split the washes red and orange, Wings 2 mirrors the rainbow circle, Middle out sends the chase from the center, Blocks 2 pairs the breathing, and Alternate bars takes every other pixel bar.
+- **Blueprint lines**: every cue is built from lines of a group and presets, and the presets that carry effects are all in use: Dimmer **Chase** and **Breathe**, Color **Rainbow** and **Color Swap**, Position **Circle** and **Ballyhoo**, Focus **Zoom Breathe** and All **Random Strobe**. Several lines lay them out with a spread: Odd and Even split the washes red and orange, Wings 2 mirrors the rainbow circle, Middle Out sends the chase from the center, Blocks 2 pairs the breathing, and Alternate Bars takes every other pixel bar.
 - **Presets**: the standard colors and 3200K, Center, Audience and Fan positions, five gobos, prism and frost for the profiles, and zoom wide and narrow for the washes.
-- **The Program view** has the groups and presets along the top, the fixture sheet with this guide beside it as a tab, the selection matrix (with the spreads modifier as a tab) and the spreads pool.
-- **The Rig plot** shows the whole rig live, with groups, colors, executors and macros to tap.
+- **The Program view** has the groups and presets along the top, the fixture sheet with this guide beside it as a tab, the selection matrix (with the spreads modifier as a tab) and the spreads pool (with the macros as a tab).
+- **The Rig plot** shows the whole rig live, with groups, colors, executors and macros to tap. **All Sequences Off** at the bottom runs macro 5, `Off Sequence 1 Thru 4`.
+- **Cue notes**: the washes' first and third cues have notes; add a **Playback notes** window to see them come up.
 
 ## Your first show {#first-show}
 
@@ -335,6 +336,24 @@ Select them and press **Remove**. They disappear from groups, presets, cues and 
 ### Invert pan and tilt
 
 A moving head hung upside down, or turned round, moves the opposite way. Tick **Invert pan** or **Invert tilt** and the DMX for that axis runs backwards. You keep programming in the same degrees, so presets work on every fixture.
+
+### Curves {#curves}
+
+![The curves: S curve picked, with its shape](images/curves.png)
+
+A **curve** sets how a fixture's attribute goes out on the wire. The programmer, cues and the screen keep the level you asked for; the curve shapes the DMX sent. Each fixture's intensity curve is in the patch's **Curve** column: right-click it to pick one, or **Curves for other attributes…** to give any attribute (zoom, a fan, a color) its own. On the command line: `Fixture 1 Thru 4 Curve 5`, `Curve 3 Attribute Zoom`, `Curve Off` (back to linear). Subfixtures use their fixture's curves.
+
+**Curves…** (top of the patch) lists the show's curves. Every show starts with five:
+
+| Curve | Shape |
+| --- | --- |
+| 1 **Linear** | As asked. |
+| 2 **S curve** | Gentle at both ends, quicker through the middle. |
+| 3 **Inverted** | Backwards: 0 sends the top, full sends the bottom. |
+| 4 **Snap** | Off below 50 %, full from 50 % on. |
+| 5 **On at 10 %** | A snap at 10 %: off below it, full from it. |
+
+**New** makes another; set its **shape** (Linear, S curve, Inverted or Snap), **From** and **To** (what 0 and full send, so a curve can use part of the DMX range: a fixture that only lights from 10 %, a fan that shouldn't go above 80 %), and for a Snap where it comes on. The picture shows what each level sends. **Delete** takes a curve out of the show; fixtures using it go back to linear. Curves are saved with the show.
 
 ### The fixture library and fixture files
 
@@ -650,6 +669,66 @@ A module for Bitfocus Companion (for Stream Decks and other button panels) talks
 
 `SendOSC 1 "/address,i,50"` sends a message on line 1: the address, then after commas each argument's type and value (`i` whole number, `f` decimal, `s` text, `T` and `F` true and false), or just the address and plain values: `SendOSC 2 "/scene/3 go"`. Put it in a macro or a cue command to fire projection, sound or another console from a cue.
 
+## Network: device mode and logins {#network}
+
+![Setup → Network on a primary hosting on the network, with a client connected](images/network.png)
+
+Several computers can work on one show at once. Each is a **station** on the show's **network**, in one of four device modes, set under **Setup → Network**:
+
+| Mode | What it does |
+| --- | --- |
+| **Primary** | Runs the show and sends DMX, as Lumora does on its own (the default). With **Host on the network** on, other stations can join it. |
+| **Backup** | Follows the primary without sending DMX. If the primary stops answering (it crashed, or its network went), the backup **takes over**: its output comes on and the playbacks carry on from where they were. |
+| **Client** | Works on the primary's show, live: anything stored or edited on a client is in the show at once, on every station. It has its own programmer and selection, and sends no DMX. Its playback keys, faders and masters work the primary's playbacks. |
+| **Monitor** | Shows everything as it runs and changes nothing. |
+
+### Hosting on the network
+
+On the primary, tick **Host on the network**, give it a **network name** and, if you need to, another port (6456 unless you change it). The primary then announces itself on the network every second. Windows Firewall may ask whether to allow Lumora on your networks the first time: allow it on the network the other stations are on.
+
+### Joining one
+
+On the other computer, pick **Backup**, **Client** or **Monitor**. **Found on the network** lists the primaries it hears: double-click one, or type the primary's address and port and press **Connect**. The station takes the primary's show (the show it had stays in its file) and asks you to log in. **Disconnect** leaves the network.
+
+A station that was a backup, client or monitor last time connects to the same primary again when Lumora starts, and logs in as the same user. If the connection drops, it keeps trying; when a backup has taken over, the stations follow the show to it.
+
+### What each station keeps
+
+The show is shared: patch, groups, presets, sequences and cues, effects, executors, macros, views, plots and images are the same everywhere, and what's running is the primary's. Each station keeps its own **programmer and selection**, **Highlight**, executor **page**, selected sequence, window layout, MIDI and outputs. A client's programmer doesn't reach the stage: it shows in its own windows only.
+
+The primary saves the show. A station connected to a primary can't open or start another show until it leaves the network.
+
+### Which station is which
+
+The window's title says what this station is: *Primary*, *Primary, hosting Main stage*, *Client of FOH*, *Backup, not connected*, *Backup, took over*.
+
+In the bottom-right corner, beside the command line, is the user logged in here, with a dot whose color says how the network is doing (point at it for the details):
+
+| Color | Means |
+| --- | --- |
+| **Green** | Working as it should: a primary hosting, or a backup, client or monitor connected and logged in. |
+| **Gray** | A primary on its own, not on the network. |
+| **Red** | A backup, client or monitor that isn't connected, or lost the primary. |
+| **Yellow** | Something else isn't right: connected but nobody logged in, the primary slow to answer, a backup that took over, or a primary that couldn't start hosting. |
+
+### Logins and rights {#users}
+
+Every station logs in with one of the show's **users**: a name, an optional password, and **rights**. Each level can do everything below it:
+
+| Rights | May |
+| --- | --- |
+| **Admin** | Make and change the logins. |
+| **Setup** | Change the patch, the show's settings and parking. |
+| **Program** | Use the programmer; store and edit groups, presets, cues, effects, macros, views, plots and images. |
+| **Playback** | Play back: keys, faders, masters, Go. |
+| **View** | Look only. |
+
+A new show has one user, **admin**, with the password **admin** and Admin rights, and logs in as it. Several stations can be logged in at once, as the same user or different ones; **Stations on the network** shows who is where. A change the user may not make is taken back, with a message on the command line.
+
+Logins are made and changed only on the primary (or a backup that took over), by an Admin. **Add user** puts a blank line at the end of the list: type the name and press **Enter** (a new user has Program rights and no password). **Right-click** a name to rename it, or a password to set a new one (leave it empty for none). The **Rights** column picks the rights, and **Remove** takes the selected user out. They're saved in the show file. The show always keeps one Admin. Passwords are kept only as a salted hash, and other stations log in without the password crossing the network.
+
+> **Note:** A backup logged in as an Admin keeps the logins, so stations can log in to it once it takes over. Any other backup that takes over starts with **admin** / **admin** again.
+
 # Programming
 
 ## Selecting fixtures {#selecting}
@@ -669,11 +748,11 @@ Selections add up until you clear them. `1` then `3` then `Group 2` selects all 
 
 ### Selection order
 
-The order you select fixtures in matters: it's the order effects and spreads lay out across. `Fixture 4 Thru 1` selects them backwards.
+The order you select fixtures in matters: it's the order effects and spreads lay out across. `Fixture 4 Thru 1` selects them backwards. Fixtures stacked in one place of the [selection matrix](#selection-matrix) count as one place in the order: they step together and share a phase.
 
 ### Next and Back: one fixture at a time
 
-**Next ›** (on the command keys, **Page Down**, or `Next`) narrows the selection to its first fixture; pressing it again moves to the second, and so on. **‹ Back** (the key next to it, **Page Up**, or `Prev`) goes the other way. After the last fixture (or before the first) the whole selection comes back. While you step, values, presets and encoders only touch that one fixture, so you can trim a single light inside a group. `All` returns to the whole selection straight away. The command line shows where you are, such as *Fixture 3 (3 of 8)*.
+**Next ›** (on the command keys, **Page Down**, or `Next`) narrows the selection to its first fixture; pressing it again moves to the second, and so on. **‹ Back** (the key next to it, **Page Up**, or `Prev`) goes the other way. After the last fixture (or before the first) the whole selection comes back. Fixtures stacked in one place of the selection matrix are one step: *Fixture 1 + 5 (1 of 4)*. While you step, values, presets and encoders only touch that one fixture, so you can trim a single light inside a group. `All` returns to the whole selection straight away. The command line shows where you are, such as *Fixture 3 (3 of 8)*.
 
 ### Select last
 
@@ -682,6 +761,15 @@ The order you select fixtures in matters: it's the order effects and spreads lay
 ### Highlight
 
 **Highlight** (top bar, or **H**) makes the selected fixtures bright and open so you can find them on stage, using each channel's highlight value (see [The fixture editor](#fixture-editor)). Turn it off when you're done; it doesn't change your values. Highlight follows **Next** and **Back**, so you can step through a group and see each light on its own.
+
+### Lowlight {#lowlight}
+
+While Highlight steps through a selection with **Next** and **Back**, the rest of the selection goes to the **lowlight** look, so you still see where the others are. Without a lowlight preset that's the highlight look at a fifth of its intensity; with one, it's that preset's values.
+
+- **A preset as the lowlight**: right-click a preset tile → **Use as lowlight**, or `Lowlight Preset Dimmer.9` (any preset: `Lowlight Color.3`). Right-click it again (**✓ Lowlight look**) or `Lowlight Default` for the dimmed highlight again.
+- **On and off**: **Show → Config… → Lowlight**, or `Lowlight Off`, `Lowlight On`, `Lowlight` alone (on or off). The macro library has **Lowlight on** and **Lowlight off**.
+
+The lowlight and its preset are saved with the show.
 
 ## The programmer {#programmer}
 
@@ -880,13 +968,13 @@ The selection isn't only a list: every selected fixture has a place on a grid, *
 - Selecting adds fixtures along **X**, in order: `Fixture 1 Thru 4` fills X 0 to 3.
 - **Next Y** (`NextY`, or the key on the command keys) starts the next Y: `Fixture 1 Thru 4 NextY Fixture 5 Thru 8` makes two rows of four.
 - Positions can be given outright: `Fixture 5 Grid 3/1` puts fixture 5 at X 3, Y 1. `Grid 2/1` moves where the next selected fixture goes. `Grid 0/0 Thru 3/1` lays the selection out over that area, filling X first.
-- In the **Selection matrix** window (**+ → Selection matrix**), each fixture is a square. **Drag a box** over empty space to pick several (Ctrl or Shift adds to the pick), or tap one; Ctrl-click picks or unpicks one. Then **drag** the picked fixtures: they move together, keeping their shape, and fixtures in the way take the cells they left. Right-click for **Pick all**, **Next Y**, **All along X, in selection order** (back to one line), or to take fixtures out of the selection.
+- In the **Selection matrix** window (**+ → Selection matrix**), each fixture is a square. **Drag a box** over empty space to pick several (Ctrl or Shift adds to the pick), or tap one; Ctrl-click picks or unpicks one. Then **drag** the picked fixtures: they move together, keeping their shape. Dropped onto other fixtures they **stack**: the cell shows both numbers (*1+5*), and they're one place in the selection order (one step for Next, one phase for effects, one time for individual fades). Drag one off again to unstack it. Right-click for **Pick all**, **Next Y**, **All along X, in selection order** (back to one line), or to take fixtures out of the selection.
 
 Clearing the selection clears the matrix. Coordinates start at 0.
 
 ### In the demo show
 
-Group 3, **Pixel bars**, is the eight pixel bars as 8 × 8: each bar's cells along X, one bar per Y (`Fixture 21.1 Thru 21.8 NextY Fixture 22.1 Thru 22.8 NextY …`). The Pixel bars cue list on executor 203 runs effects on it: a white chase across (X), a blue chase down (Y, which starts by itself 8 seconds later), a rainbow corner to corner (X and Y), and alternate bars red, with a Y spread that takes every other bar. That last cue runs macro 4, which sends the profiles to the audience. Group 4, **Blinders**, is the blinders as 4 × 2: the four along X, their top cells at Y 0 and bottom cells at Y 1.
+Group 3, **Pixel Bars**, is the eight pixel bars as 8 × 8: each bar's cells along X, one bar per Y (`Fixture 21.1 Thru 21.8 NextY Fixture 22.1 Thru 22.8 NextY …`). The Pixel Bars cue list on executor 203 runs effects on it: a white chase across (X), a blue chase down (Y, which starts by itself 8 seconds later), a rainbow corner to corner (X and Y), and alternate bars red, with a Y spread that takes every other bar. That last cue runs macro 4, which sends the profiles to the audience. Group 4, **Blinders**, is the blinders as 4 × 2: the four along X, their top cells at Y 0 and bottom cells at Y 1.
 
 ### Groups keep it
 
@@ -1007,7 +1095,7 @@ Add it with **+ → Spreads**.
 - **Store** then tap a slot keeps the active spreads in the pool. With an X and a Y spread on, both go in: one spread that works both ways if they're the same, or the X one in that slot and the Y one in the next free slot. `Store Spread 5 /x` (or `/y`) keeps just one.
 - **Right-click** a tile to rename it, change its settings, put it on the selection, update it with the active spread, or delete it.
 
-The demo show starts with Odd, Even, Together, Wings 2, Blocks 2, Middle out and Alternate bars (a Y spread), plus the spreads its effects use (see [How effects spread across fixtures](#effect-spreads)).
+The demo show starts with Odd, Even, Together, Wings 2, Blocks 2, Middle Out and Alternate Bars (a Y spread), plus the spreads its effects use (see [How effects spread across fixtures](#effect-spreads)).
 
 ### The Spreads modifier {#spread-modifier}
 
@@ -1019,6 +1107,7 @@ The demo show starts with Odd, Even, Together, Wings 2, Blocks 2, Middle out and
 - If you tapped a spread in the pool, that side edits **that pool spread**: the change is kept, and effects using it change too.
 - Otherwise it's **the programmer's own**, until you store it: press **Store** and tap a slot in the Spreads pool (or `Store Spread 5`), or store a cue or preset that keeps it.
 - **Reset** puts a side back to plain (every fixture, 0 to 360°, forward). There's no Off: clearing the selection resets both.
+- **Randomize Selection** puts the selected fixtures in a random order, shuffling their places in the selection matrix too, so spreads and effects run across them at random. Press it again for another order. On the command line: `Shuffle` (or `Randomize`).
 
 ### On the command line
 
@@ -1078,7 +1167,7 @@ A spread on the selection when you run the effect, or on the blueprint line it's
 
 ### Along X, Y or both {#effect-axes}
 
-Each effect runs along the [selection matrix](#selection-matrix)'s **X**, its **Y**, or both: tick **Runs X** and **Y** in the effect editor. A new effect runs on X only. On Y, a 4 × 2 block chases top row then bottom row; with both, the X and Y phases add together, so the wave runs corner to corner. The X spread lays out the X direction and the Y spread the Y direction.
+Each effect runs along the [selection matrix](#selection-matrix)'s **X**, its **Y**, or both: tick **Runs X** and **Y** in the effect editor. A new effect runs on X only. On Y, a 4 × 2 block chases top row then bottom row; with both, the X and Y phases add together, so the wave runs corner to corner: one cycle from the top-left corner to the bottom-right, so each row on its own gets half of it (on the demo's 8 × 8 pixel wall, a chase crosses each bar in half a cycle). For a chase along every bar at once, with no gap, tick **X** only. Fixtures in a single line (one row or one column) get the whole cycle along that line whichever boxes are ticked. With both ticked and a **Random** direction (the effect's, or its X or Y spread's), every place in the matrix gets its own phase, shuffled over the whole grid and spaced evenly through the cycle, so the effect runs randomly and evenly through all of it. The X spread lays out the X direction and the Y spread the Y direction.
 
 ### The Effects pool
 
@@ -1126,7 +1215,16 @@ Storing a cue stores the running effects. Blueprint lines can carry effects on a
 
 When the view has no executor window, Store shows a tile for every executor in the 100, 200, 300 and 400 rows where the encoders usually are. **Esc** cancels Store.
 
-You can also type: `Store Cue 5`, `Store Group 3 "Front"`, `Store Color.1 "Red" /overwrite`, `Store Sequence 2 Cue 1.5`, `Store Cue 1 Thru 40` (a whole run of empty cues).
+You can also type: `Store Cue 5`, `Store Group 3 "Front"`, `Store Color.1 "Red" /overwrite`, `Store Sequence 2 Cue 1.5`, `Store Cue 1 Thru 40` (a whole run of empty cues). `Store Cue 2` goes in the selected sequence, and storing into a sequence by number selects it: after `Store Sequence 5`, `Store Cue 2` is cue 2 of sequence 5.
+
+`Store Cue Next` stores the cue after the last one (cue 4 in a sequence of three; cue 1 in an empty one), and `Store Cue Last` stores onto the last cue (cue 3), asking whether to overwrite or merge. On the keys: type **Store Cue**, then press **Next** (Page Down) to fill in the next cue number, or **Last** (Ctrl+L) to fill in the last one; check it on the command line and press Enter. After `Cue` in any command (`Goto Cue`, say), **Last** fills in the last cue number.
+
+### A run at once: Thru {#ranges}
+
+**Store** and **Delete** take **Thru** in every pool: groups, presets, sequences, effects, macros, views, spreads, plots and images.
+
+- `Store Color.1 Thru Color.5` (or `Thru 5`) stores the same programmer values into each of them; `Store Group 1 Thru 4` the same selection. When some of them exist, it asks once for the whole run (Overwrite, Merge, Remove), and `/overwrite` and the rest answer ahead.
+- `Delete Color.1 Thru Color.5` deletes all five; gaps in the run are skipped. `Delete Cue 3 Thru 7` deletes the cues the selected sequence has in that range (`Delete Cue 3 Thru 7 Sequence 2` for another).
 
 ### Storing onto something that exists {#store-existing}
 
@@ -1331,7 +1429,10 @@ The Playback view stacks encoders 301–310 over faders 201–210, with buttons 
 
 - Store onto an empty executor: it gets a new sequence.
 - Right-click an executor → **Assign sequence**.
-- `Assign Sequence 2 At Executor 202`, or press **Shift+A** (or type `Assign`), tap a sequence, then tap an executor: anywhere on it, not just its title.
+- `Assign Sequence 2 At Executor 202
+Assign Group 3 At Executor 210  an inhibit master for the group
+Move Executor 201 At 205        swaps with one in use; Copy leaves the first
+Move Executor 1.201 At Executor 2.101`, or press **Shift+A** (or type `Assign`), tap a sequence, then tap an executor: anywhere on it, not just its title.
 - Right-click a sequence in the pool → **Assign to executor…**
 
 **Unassign** (right-click) removes it. Right-click → **Appearance…** sets the sequence's color (see [The sequence pool](#sequences)). The sequence's number shows small and gray beside its name on the executor, like the executor's own number.
@@ -1355,6 +1456,14 @@ Ten **rate masters** set the speed of the effects that follow them. Each works i
 - **The Masters window** (+ → Masters) shows all ten as faders, ten across in one row, drawn like the 200 executors: the name and value at the top, a key, and the fader (the dotted line marks 100 % or ×1). In a new show master 1 is BPM, master 2 a ratio and the rest rates. The key is **Learn** on a BPM master (tap it in time to set the tempo) and **Reset** on the others (back to 100 %, ×1 or 120 BPM); right-click → **Its key** switches it either way. Drag the fader, press the key, and right-click to name it, pick its mode, type a value, reset or freeze it, or give it an **Appearance…** (a color, shown along its top and on executors it's on, as for sequences; `Appearance RateMaster 2 "Blue"`). **Show it as Button** turns that master into one big key instead of a fader (`RateMaster 4 Button`, `RateMaster 4 Fader`).
 - **MIDI**: the faders and keys map like executors. Turn on **Learn MIDI** and tap a master's fader or key, then move the control; or right-click it → **MIDI learn: fader** or **MIDI learn: button**. The button does what the key does (Learn or Reset). Faders get pickup like executor faders. **Forget MIDI mappings** removes them; the MIDI tab lists them as **Master 3 Fader** and **Master 3 Key**.
 - **On the command line**: `RateMaster 2 At 128` sets it (percent in Rate mode, BPM in BPM mode, the multiplier in Ratio mode); `RateMaster 2` taps it; `Label RateMaster 2 "Chase"` names it.
+
+### Inhibit masters {#inhibit-masters}
+
+![An inhibit master for the washes on executor 210, at 40 %](images/inhibit-master.png)
+
+An **inhibit master** limits a group's intensity. At full it does nothing; pulled down, it takes the group's lights down with it, whatever is playing them: cues, effects, the programmer. Two on the same fixtures multiply (two at 50 % leave a quarter). Use one to pull the washes down under a speech without touching the cues, or to hold a group back while you busk.
+
+Put one on any fader or encoder (201 and up, not the 100s buttons): right-click the executor → **Assign inhibit master** → the group, or `Assign Group 3 At Executor 210`. The executor shows the group's name and **Inhibit · 40 %** in red while it's holding the group back. Its keys do nothing. It works whatever page is showing, like the grand master.
 
 ### One sequence on several executors
 
@@ -1413,6 +1522,10 @@ Executors come in **pages**. Above the executors, the way a pool pages through i
 
 Each row holds up to **99 executors** per page: 101–199, 201–299, 301–399 and 401–499. **Show → Config… → Executors per row** sets how many an executor window shows by default.
 
+### Moving and copying executors {#move-executors}
+
+**Move** (or **M**), tap an executor, then tap where it goes: the sequence (or rate master) moves there with its key and fader functions. Onto an executor in use, the two swap. **Copy** works the same way and leaves the first where it was: both play the same sequence. On the command line: `Move Executor 201 At 205`, `Move Executor 1.201 At Executor 2.101` (another page), `Copy Executor 201 At 210`.
+
 ### Off, then tap
 
 Press a playback key with nothing else on the command line (**Off**, the **O** shortcut, or **On**, **Go**, **GoBack**, **Pause**, **Top**, **Goto**, **Load** on the command keys), then tap an executor: it does that to the executor. **O** then a tap on 201 is `Off Executor 201`.
@@ -1429,6 +1542,8 @@ Load Executor 201              show its cues to pick the one to load
 Executor 201 At 75             set a fader
 Top Executor 201               back to the first cue
 Off Executor 201               off, with the sequence's off time
+Off Executor 201 Thru 210      every executor in the run (Go, GoBack, Pause, Top too)
+Off Sequence 1 Thru 20         every sequence in the run that's on an executor
 ```
 
 On the keyboard: **Space** is Go and **Shift+Space** is Go Back for the selected sequence; **O** is Off.
@@ -1474,6 +1589,7 @@ Groups, presets, sequences, executors, effects, macros, views, spreads, rate mas
 
 - **Add ▾ → Selected fixtures** puts them on in a row under what's there (ones already on it are skipped). On the command line: `Assign Fixture 1 Thru 8 At Plot 1`, `Assign Fixture 21.1 Thru 21.8 At Plot 1`, or `Store Fixture 101 Thru 108 At Plot 1` (Store and Assign do the same here). A plot that doesn't exist yet is made.
 - **Add ▾ → Pool object…** picks one from a list (tabs for each kind, and a search), or `Assign Group 3 At Plot 1` (or `Store Group 3 At Plot 1`), `Assign Preset 4.1 At Plot 1` (or `Color.1`), `Assign Sequence 2 At Plot 1`, `Assign Executor 1.201 At Plot 1`, and likewise Macro, Effect, View, Spread, RateMaster and Plot.
+- **Tap where it goes**: with `Assign Fixture 1 Thru 4` (or a group, preset, image, any pool object) on the command line, tap the plot: the first goes exactly where you tapped and the rest follow to its right, in selection order. A fixture already on the plot moves there. On the command line, `At Plot 1 X 120 Y 40` gives the place.
 - **Add ▾ → Text** writes a label.
 - **Add ▾ → Image from the pool** puts a picture from the [image pool](#images) on the plot: Lumora's symbols (arrow, truss, stage, speaker, person and so on) or anything imported. **Import a picture into the pool…** brings in a file and puts it on. On the command line: `Assign Image 16 At Plot 1`.
 - **Add ▾ → Background → Image from the pool…** puts a picture (an SVG ground plan, say) behind everything, and **Solid color…** colors the whole sheet. A plot has one background: adding another replaces it.
@@ -1567,19 +1683,54 @@ Lumora comes with a library of ready-made macros. Open it with **Library…** in
 
 | Category | Macros |
 | --- | --- |
-| Basics | Save show (`SaveShow`), Clear all, Blackout, Highlight, Stop every macro, Undo, Programmer fade 2 s, Programmer fade off |
-| Selection and spreads | Next fixture, Previous fixture, Whole selection, Spread every 2, Spread off, Spread from the pool (asks which) |
-| Intensity | Selection at full, Selection out, Dimmer +10, Dimmer -10, Set a level (asks once, kept as `$level`) |
-| Position | Pan left and right 10°, Tilt up and down 10° (`Pan +-10`, `Tilt +10`: from where each fixture points), Nudge pan, Nudge tilt, Nudge pan and tilt (ask how far), Center, Pan sweep and Tilt nod (loop until stopped) |
-| Playback | Go on an executor, Load a cue, Store next cue (each asks which) |
+| Basics | Save show (`SaveShow`), Clear all, Blackout, Highlight, Lowlight on, Lowlight off, Stop every macro, Undo, Programmer fade 2 s, Programmer fade off |
+| Selection and spreads | Next fixture, Previous fixture, Whole selection, Spread every 2, Spread off |
+| Intensity | Selection at full, Selection out, Dimmer +10, Dimmer -10, Selection at 50 % |
+| Position | Pan +90° and −90°, Tilt +90° and −90°, Pan +1° and −1°, Tilt +1° and −1° (`Pan +90`, `Tilt +-1`: from where each fixture points), Center, Pan sweep and Tilt nod (loop until stopped) |
+| Playback | Go, Go back, Off, Load a cue, Goto a cue (on the selected sequence), Store next cue |
 
-The demo show has four: **Blue washes** (foreground), **Washes, tap for next** (background, with Waits: tap it to step through executor 201's cues), **Profiles in**, and **Profiles to the audience**, which the Pixel bars cue list's last cue runs.
+Every library macro works as it's imported: none asks for anything or needs editing.
+
+The demo show has four: **Blue Washes** (foreground), **Washes, Tap for Next** (background, with Waits: tap it to step through executor 201's cues), **Profiles In**, and **Profiles to the Audience**, which the Pixel Bars cue list's last cue runs.
 
 ## Playback monitor {#playback-monitor}
 
 ![The Playback monitor](images/playback-monitor.png)
 
 **+ → Playback monitor** shows a cue list as it runs: the live cue lit, the next one marked, and a progress bar while a cue fades in. It follows the sequence the last **Go** went to (from any executor, a Go button, a Follow or the command line), so it shows whatever you just ran; right-click its tab to lock it to one sequence and choose its columns (cue, label, fade, delay, trigger, macro, notes, contents). **Trigger** shows how each cue starts (Go, Wait 5, Follow) and **Macro** the macro it runs. Drag a column heading to reorder them. Double-click or right-click a cell to edit a cue's label, notes, fade or delay, or to go to that cue.
+
+## Playback notes {#playback-notes}
+
+![Playback notes: the note of the washes' first cue](images/playback-notes.png)
+
+**+ → Playback notes** shows the note of the last cue played back, large, with its sequence and cue above it. The note comes up as soon as the cue starts (its fade beginning), from any executor, key, command or Follow. A cue without a note leaves the last note where it is, so a reminder stays up until the next cue that has one. Right-click the tab to change the text size. Write a cue's note with `Cue 3 Note "Wait for the actor"`, or in the Playback monitor's **Notes** column.
+
+## Playback Grid {#playback-grid}
+
+![A Playback Grid: the demo's groups down the side, its colors across the top, three rows playing and two cells loaded](images/playback-grid.png)
+
+The **Playback Grid** plays groups at presets with a tap, without using an executor or a sequence. Add one with **+ → Playback Grid**. A new grid asks which **Groups** (a run, such as 1 thru 6) go down the side and which **Presets** (a run from one **Preset Pool**, such as Color.1 thru Color.14) go across the top, then **Make the Grid**. Right-click its tab to change them later; several grids (colors in one, positions in another) work side by side. The group labels are as wide as the longest group name.
+
+- **Tap a cell**: that group plays that preset, as an LTP playback of its own; a dark disc with a cross marks it. Another cell in the same row takes over from it, crossfading in the fade times: values from where they are, and an effect into the new effect (the old one keeps running as it fades out), as one cue's effects cross into the next. What the row played that the new preset doesn't have tracks on under it, as in a cue list: a dimmer level going into a dimmer effect, a color into a color effect, a zoom into a zoom effect: the effect fades in from that level, not from what's underneath. Tap the marked cell again and it lets go, fading back to whatever is underneath.
+- **Tap a preset's heading** (the arrow tile): that preset on every group in the grid; tapped again once they all have it, they all let go. A grid of one group has no arrow tiles, just the preset names over its row.
+- **Tap a group's label**: that row lets go.
+
+Colors show as they look (from the preset's universal RGB values; a color effect such as Rainbow as a rainbow), gobos as their pictures (each row's from its own group's fixture types, and drawn again as soon as a preset, group or the patch changes), and positions and the rest by name. A preset with an effect plays its effect on the group too, laid out as a blueprint line would.
+
+Grid playbacks work with everything else as an LTP executor would: whichever went last wins, the programmer sits over them, and Ultra sequences over that. A grid playback is always **off when overridden**: once other playbacks (an executor, or another row of a grid) have taken all its values, it goes off and its marker goes. They aren't saved with the show. Each group plays one preset from each pool at a time, so a color grid and a position grid don't disturb each other. On a network, a client's taps play on the primary.
+
+### Playback Grid Controls {#playback-controls}
+
+![Playback Grid Controls: Fade From and To, Delay From and To, the spread, and Take, Cancel and Release All while loading](images/playback-controls.png)
+
+**+ → Playback Grid Controls** sets how the grids play. It opens wide enough for everything, and rearranges with its window: side by side when there's room, the buttons under the times when there's less, one row each when it's narrow (and it scrolls when it's smaller still).
+
+- **Fade From** and **Fade To** side by side, **Delay From** and **Delay To** under them: 0, 1 or 3 seconds, or **…** for any other. From is the first fixture of the group, To the last, and the ones between are spread out between them, as individual times in a blueprint line are. Fade 0 thru 3 rolls a color across the group over three seconds. Letting go follows the same times.
+- **Spread**: a spread from the pool thins the group (Every 2: every other fixture) and lays out the times (wings, blocks, along X or Y of the group's layout), coming in and going out.
+- **Load** (blue): taps on the grids now pick cells without changing the stage. A picked cell has a blue frame and dot; a playing cell tapped while loading gets a dashed blue frame (it lets go on Take). **Load** turns into **Take** (green), which plays everything picked at once, each with its fades, delays and spread, and **Cancel** (red), which forgets the picks.
+- **Release All**: every grid cell lets go, each fixture in its own time by the fades, delays and spread.
+
+The settings are saved with the show and apply to the next tap.
 
 # The workspace
 
@@ -1619,6 +1770,9 @@ On the command line: `View 2`, `Store View 5 "Busking"`, `Label View 2 "Name"`, 
 | **Park** | Parked fixtures and attributes. |
 | **Patch**, **DMX outputs**, **Control (MIDI and OSC)** | The setup screens as windows. |
 | **Playback monitor** | A running cue list: the last one started with Go. |
+| **Playback notes** | The note of the last cue that started with one (see [Playback notes](#playback-notes)). |
+| **Playback Grid** | Groups down the side, presets across the top: tap to play (see [Playback Grid](#playback-grid)). |
+| **Playback Grid Controls** | The playback grids' fades, delays, spread, Load and Take, and Release All. |
 | **Macros** | The macro pool. |
 | **Plot** | One plot: fixtures live, pool objects to tap, text and pictures. |
 | **Plots** | The plot pool. |
@@ -1647,6 +1801,8 @@ Right-click a window's tab for its options:
 - **Fixtures**: **Table** or **Tiles** layout, and which fixtures to show (all, patched, selected, or in the programmer).
 - **Executors** and **Executor grid**: executors wide × tall, which row or first executor, and **Locked to page**: a page of its own (0 follows the current page). A locked window shows that page whatever page the rest go to and its MIDI mappings act on that page. It has no page bar: its tab has a lock and says the page ("Faders 201–210 · Busking", or "· Page 3" when the page has no name).
 - **Playback monitor**: sequence (or follow the last Go), columns, banner.
+- **Playback notes**: text size.
+- **Playback Grid**: the groups and the presets (pool, from and thru) it shows.
 
 Options are saved per window, so two windows of the same kind can look different.
 
@@ -1694,6 +1850,7 @@ The command line says what was undone ("Undone: Store Cue 3"). Up to 100 steps a
 - **Encoders per page** of the encoder bar (five unless you change it; fewer show when they don't fit).
 - [Programmer fade](#prog-fade): on or off, and its time.
 - **New cues: fade** and **delay**: the times a newly stored cue gets (2 s and 0 s unless you change them). Cues already stored keep theirs.
+- [Lowlight](#lowlight): on or off.
 
 All but the interface size are saved with the show.
 
@@ -1771,6 +1928,9 @@ Label Color.1 "Deep red"        also Group, Sequence, Cue, Fixture, Page, View, 
 Label Group 3                   no name: a dialog asks for one
 Label                           name the selected fixtures (numbered on)
 Delete Cue 3 / Delete Group 2 / Delete Color.1 / Delete Spread 3
+Delete Color.1 Thru Color.5     a run (any pool; gaps are skipped)
+Store Group 1 Thru 4            the same into each (asks once if some exist)
+Curve 5 / Curve 3 Attribute Zoom / Curve Off   the selection's curve in the patch
 Copy Group 1 At 5 / Move Color.1 At Color.9 / Copy Cue 2 At 5 / Move Sequence 1 At 4
 Copy Color.1 Thru 10 At Color.15  a run of presets (Move too; Thru Color.10 works as well)
 ```
@@ -1793,6 +1953,7 @@ Remove Fixture 3 Thru 5 Cue 2
 
 ```
 Go Executor 201 / GoBack Executor 201 / Off Executor 201 / Pause Executor 201
+Off Executor 201 Thru 210 / Off Sequence 1 Thru 20   a run at once
 Top Executor 201
 Goto Cue 3 Executor 201 / Goto Executor 201
 Load Cue 3 Executor 201 / Load Executor 201
@@ -1833,6 +1994,7 @@ Fixture 1 Thru 4 NextY Fixture 5 Thru 8   two rows of four
 Fixture 5 Grid 3/1                        fixture 5 at X 3, Y 1
 Grid 2/1                                  next selected fixture goes at X 2, Y 1
 Grid 0/0 Thru 3/1                         lay the selection out over that area
+Shuffle                                   the selection in a random order (Randomize too)
 ProgFade 3 / ProgFade On / ProgFade Off   programmer fade
 Undo / Redo                               the last command or edit (Ctrl+Z, Ctrl+Y)
 SendOSC 1 "/address,i,50"                 send OSC on line 1
@@ -1965,6 +2127,7 @@ A cue or blueprint line with a red or orange dot uses a group, preset, effect or
 | **Build** | Turning a cue's blueprint into ordinary cue values. |
 | **Cell** | A subfixture of a pixel fixture. |
 | **Cue** | A stored look, with fade and delay times. |
+| **Curve** | How a fixture's attribute goes out on the wire: Linear, S curve, Inverted, Snap, over all or part of the DMX range. |
 | **Default** | Where an attribute rests when nothing plays. |
 | **Effect** | Values that move by themselves: chases, waves, circles. |
 | **Executor** | An on-screen (or MIDI) fader, button or knob that plays a sequence. |
@@ -1974,30 +2137,75 @@ A cue or blueprint line with a red or orange dot uses a group, preset, effect or
 | **Group** | A stored selection of fixtures. |
 | **HTP** | Highest takes precedence: how intensity combines among HTP-priority sequences. |
 | **Image pool** | The show's pictures, numbered like any pool, for plots. |
+| **Inhibit master** | A fader that limits a group's intensity: full leaves it alone, down takes it down. |
 | **Individual times** | Fade and delay times of their own on some values of a cue, spread across the fixtures. |
 | **Load** | Picking the cue the next Go fires, without going there yet. |
+| **Lowlight** | The look the rest of the selection takes while Highlight steps through it. |
 | **LTP** | Latest takes precedence: the default priority, for every attribute. |
 | **Macro** | A list of commands that runs line by line, with Follow times or Waits for a tap. |
 | **Off when overridden** | A sequence turns itself off once others have taken all its values. |
 | **OSC** | Open Sound Control: messages over the network, from apps and other systems. |
 | **Park** | Holding attributes at their current output, over everything else. |
 | **Patch** | Which fixture is at which DMX address. |
+| **Playback Grid** | Groups down the side and presets across the top; a tap plays that group at that preset. |
 | **Plot** | A sheet with fixtures showing their intensity and color, pool objects to tap, text and pictures. |
 | **Preset** | Named, referenced values for one feature. |
 | **Priority** | Low, LTP, HTP or Ultra: which sequence wins. |
 | **Programmer** | The values you're working on, on top of everything. |
 | **Programmer fade** | A time for programmer changes to fade in, instead of snapping. |
 | **Rate master** | A master that sets the speed of the effects following it: a rate, a tempo (BPM) or a ratio. |
+| **Rights** | What a user may do: Admin, Setup, Program, Playback or View. |
 | **Selection** | The fixtures you're about to change. |
 | **Selection matrix** | Where each selected fixture sits, X across and Y down, for effects and spreads. |
 | **Sequence** | A list of cues. |
 | **Spread** | How a selection is thinned and how effects roll across it. |
+| **Station** | One computer running Lumora on a show's network: a primary, backup, client or monitor. |
 | **Subfixture** | A part of a fixture with its own ID: a pixel, a head, a head's beam. |
 | **Tracking** | Cues store only changes; values carry on until changed. |
 | **View** | A saved layout of windows. |
 | **Virtual channel** | A channel that's programmed but not sent as DMX, such as a virtual dimmer. |
 
 ## What's new {#whats-new}
+
+### a.7.2.4
+
+**Network**
+
+- **Device mode** (**Setup → Network**): **Primary**, **Backup**, **Client** or **Monitor**, as buttons with the one in use lit. A primary hosts the show; other stations find it on the network or join by address. Clients work on the same show live, each with its own programmer and selection, and their playback keys run the primary's playbacks; a monitor watches; a backup follows and takes over, output and running playbacks included, when the primary stops answering. Stations that were connected reconnect when Lumora starts. See [Network](#network).
+- **Which station is which**: the window title shows the mode, this computer is listed as *this device*, and the logged-in user sits by the command line with a green, gray, red or yellow dot for how the network is doing.
+- **Logins and rights**: users with optional passwords and Admin, Setup, Program, Playback or View rights, saved in the show; several stations logged in at once. New shows have **admin** / **admin**. See [Logins and rights](#users).
+
+**Programming**
+
+- **Delete and Store a run**: `Delete Color.1 Thru Color.5`, `Store Group 1 Thru 4` (the same into each, asking once if some exist), in every pool. See [A run at once](#ranges).
+- **Store Cue follows the last sequence stored**: after `Store Sequence 5`, `Store Cue 2` is cue 2 of sequence 5.
+- **Store Cue Next and Store Cue Last**: `Store Cue Next` stores the cue after the last; `Store Cue Last` stores onto the last and asks Overwrite or Merge. Typing **Store Cue** and pressing **Next** (Page Down) or **Last** (Ctrl+L) fills in the number.
+- **Lowlight**: while Highlight steps through a selection, the rest goes to a dimmed look or a preset of your choice (**Use as lowlight**, `Lowlight Preset Dimmer.9`, `Lowlight On` / `Off`). See [Lowlight](#lowlight).
+- **Curves** in the patch: Linear, S curve, Inverted, Snap and On at 10 %, over all or part of the DMX range, for intensity or any attribute; make your own under **Curves…**. See [Curves](#curves).
+- **Randomize Selection** in the Spreads modifier, and `Shuffle` on the command line: the selection in a random order, so spreads and effects run across it at random.
+- **Stacking in the selection matrix**: fixtures dropped onto others share their place in the selection order.
+- **Tap a plot to place**: `Assign Fixture 1 Thru 4` (or a group, preset, image…), then tap the plot.
+
+**Playback**
+
+- **Playback Grid**: groups down the side and presets across the top (colors as they look, gobos as pictures, the rest by name). A tap plays that group at that preset; another in the row crossfades into it, effects included; the same again lets go. Grid playbacks go off once other playbacks have taken all their values. See [Playback Grid](#playback-grid).
+- **Playback Grid Controls**: fade and delay from and to across each group, a spread from the pool, Release All (following the spread), and **Load** / **Take** / **Cancel** to fire several cells at once. See [Playback Grid Controls](#playback-controls).
+- **Inhibit masters**: a group on a fader or encoder limits that group's intensity, whatever plays it. `Assign Group 3 At Executor 210`. See [Inhibit masters](#inhibit-masters).
+- **Playback notes** window: the note of the last cue that had one, large. See [Playback notes](#playback-notes).
+- **Moving executors**: **M**, tap an executor, tap where it goes; `Move Executor 201 At 205`, `Copy Executor 201 At 210`. See [Moving and copying executors](#move-executors).
+- **Runs of playbacks**: `Off Executor 201 Thru 210`, `Off Sequence 1 Thru 20` (and Go, GoBack, Pause, Top) act on every one.
+- `Goto` and `Load` alone open the cue list of the selected sequence.
+
+**Macro library and demo show**
+
+- Every macro works as soon as it's imported. Position has eight nudges (pan and tilt ±90° and ±1°); new: Lowlight on and off, Selection at 50 %, Go, Go back, Off, Goto a cue.
+- The demo show has the macros pool as a tab beside the spreads, an **All Sequences Off** button on the plot, and capitalized names throughout.
+
+**Fixes**
+
+- Shows open with exactly their own views, also when opened as Lumora starts.
+- An effect over **X and Y** on a single line uses the whole cycle instead of waiting out half of it; with a **Random** direction it runs evenly through the whole matrix.
+- The Windows build no longer warns about the fixture curves while compiling.
 
 ### a.7.2.3
 

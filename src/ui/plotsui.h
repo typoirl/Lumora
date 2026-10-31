@@ -88,6 +88,9 @@ private:
     QRectF toWidget(const QRectF &r) const;
     int itemAt(const QPointF &w, bool includeBackground) const;
     void tapObject(const QString &object);
+    // A command waiting to put something on a plot (Assign Fixture 1 Thru 4): put it at this
+    // point. False when the command line holds nothing of the kind.
+    bool placePending(const QPointF &at);
     void tapLink(const QString &link);                  // what a linked item stands for
     void itemMenu(int index, const QPoint &global);
     void commit(const Plot &p);

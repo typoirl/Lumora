@@ -2,6 +2,7 @@
 #include "appcontext.h"
 #include "devtools.h"
 #include "mainwindow.h"
+#include "sessionview.h"
 #include "splash.h"
 #include "theme.h"
 
@@ -12,6 +13,7 @@
 #include <QIcon>
 #include <QJsonDocument>
 #include <QSettings>
+#include <QTimer>
 
 using namespace lumora;
 
@@ -26,7 +28,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QApplication::setOrganizationName("Lumora");
     QApplication::setApplicationName("Lumora");
-    QApplication::setApplicationVersion("a.7.2.3");
+    QApplication::setApplicationVersion("a.7.2.4");
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/lumora.png")));
     theme::apply(app);
 
@@ -105,6 +107,11 @@ int main(int argc, char **argv)
     else
         window.newDemoShow();
 
+    // Device mode (Setup → Network): a client or monitor connects to the primary it had last time.
+    if (!developerRun) {
+        splash.step(90, QObject::tr("Connecting to the network"));
+        restoreSession(&ctx);
+    }
     splash.step(94, QObject::tr("Starting DMX output"));
     ctx.engine->start(44);   // DMX's full frame rate (live views redraw at most 30 times a second)
     splash.step(97, QObject::tr("Opening windows"));
@@ -116,5 +123,11 @@ int main(int argc, char **argv)
     if (qEnvironmentVariableIsSet("LUMORA_SPLASH_SHOT"))
         return 0;   // the loading screen's picture is taken
     dev.start(ctx, window);
+    // A picture of an ordinary start (not a developer run), for checking: "file|milliseconds".
+    if (const QStringList shot = qEnvironmentVariable("LUMORA_STARTUP_SHOT").split('|'); shot.size() == 2)
+        QTimer::singleShot(shot[1].toInt(), &window, [&window, file = shot[0]]() {
+            window.grab().save(file);
+            QApplication::quit();
+        });
     return app.exec();
 }

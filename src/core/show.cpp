@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "show.h"
 
+#include <QRandomGenerator>
+
 #include "commandline.h"
 
 #include <QDateTime>
@@ -56,6 +58,9 @@ void Show::clearShow()
     resetRateMasters();
     m_macros.clear();
     m_plots.clear();
+    m_curves = Curve::builtIns();
+    m_grid.clear();
+    m_gridTiming = GridTiming();
     resetImages();
     m_macroRuns.clear();
     m_macroVars.clear();
@@ -452,6 +457,7 @@ Show::Snapshot Show::snapshot() const
     s.rateMasters = m_rateMasters;
     s.macros = m_macros;
     s.images = m_images;
+    s.curves = m_curves;
     s.selection = m_selection;
     s.parked = m_parked;
     s.programmer = m_programmer;
@@ -477,7 +483,7 @@ bool Show::Snapshot::sameData(const Snapshot &o) const
 {
     return library.sharesDataWith(o.library) && name == o.name && fixtures.isSharedWith(o.fixtures) && groups.isSharedWith(o.groups)
            && presets.isSharedWith(o.presets) && sequences.isSharedWith(o.sequences) && effects.isSharedWith(o.effects)
-           && shapes.isSharedWith(o.shapes) && progEffects.isSharedWith(o.progEffects) && macros.isSharedWith(o.macros) && images.isSharedWith(o.images)
+           && shapes.isSharedWith(o.shapes) && progEffects.isSharedWith(o.progEffects) && macros.isSharedWith(o.macros) && images.isSharedWith(o.images) && curves.isSharedWith(o.curves)
            && selection.isSharedWith(o.selection) && parked.isSharedWith(o.parked) && programmer.isSharedWith(o.programmer)
            && defaults.isSharedWith(o.defaults) && extra == o.extra && pageNames.isSharedWith(o.pageNames)
            && views.isSharedWith(o.views) && spreads.isSharedWith(o.spreads) && selGrid.isSharedWith(o.selGrid)
@@ -531,6 +537,7 @@ void Show::restore(const Snapshot &s)
     m_rateMasters = masters;
     m_macros = s.macros;
     m_images = s.images;
+    m_curves = s.curves;
     m_selection = s.selection;
     m_parked = s.parked;
     m_programmer = s.programmer;
@@ -1083,33 +1090,51 @@ void Show::moveInGrid(const QVector<int> &fidsIn, const QPoint &offsetIn)
     }
     if (offset.isNull())
         return;
-    QSet<QPoint> targets, left;
-    QHash<int, QPoint> moved;
-    for (int fid : fids) {
-        const QPoint g = m_selGrid.value(fid);
-        moved.insert(fid, g + offset);
-        targets.insert(g + offset);
-        left.insert(g);
-    }
-    // The cells the moved fixtures leave, in reading order, for anyone in the way.
-    QVector<QPoint> freed;
-    for (const QPoint &c : left)
-        if (!targets.contains(c))
-            freed << c;
-    std::sort(freed.begin(), freed.end(), [](const QPoint &a, const QPoint &b) { return a.y() != b.y() ? a.y() < b.y() : a.x() < b.x(); });
-    QVector<int> inTheWay;
-    for (auto it = m_selGrid.begin(); it != m_selGrid.end(); ++it)
-        if (!moved.contains(it.key()) && targets.contains(it.value()))
-            inTheWay << it.key();
-    std::sort(inTheWay.begin(), inTheWay.end(), [this](int a, int b) {
-        const QPoint pa = m_selGrid.value(a), pb = m_selGrid.value(b);
-        return pa.y() != pb.y() ? pa.y() < pb.y() : pa.x() < pb.x();
-    });
-    for (int i = 0; i < inTheWay.size() && i < freed.size(); ++i)
-        m_selGrid[inTheWay[i]] = freed[i];
-    for (auto it = moved.begin(); it != moved.end(); ++it)
-        m_selGrid[it.key()] = it.value();
+    // Dropped onto other fixtures, they stack: one place in the selection order (the same step
+    // for Next, the same phase and time along the matrix).
+    for (int fid : fids)
+        m_selGrid[fid] += offset;
     notifyChanged(ProgrammerPart);
+}
+
+QVector<QVector<int>> Show::selectionPlaces(const QVector<int> &fids) const
+{
+    QVector<QVector<int>> places;
+    QHash<QPoint, int> at;
+    for (int fid : fids) {
+        const auto g = m_selGrid.constFind(fid);
+        if (g == m_selGrid.constEnd()) {
+            places.append(QVector<int>{fid});
+            continue;
+        }
+        const auto p = at.constFind(*g);
+        if (p != at.constEnd()) {
+            places[*p] << fid;
+        } else {
+            at.insert(*g, int(places.size()));
+            places.append(QVector<int>{fid});
+        }
+    }
+    return places;
+}
+
+int Show::shuffleSelection()
+{
+    QVector<int> &list = m_stepList.isEmpty() ? m_selection : m_stepList;
+    if (list.size() < 2)
+        return int(list.size());
+    QVector<QPoint> places;   // the places, in the order they are now
+    for (int fid : list)
+        places << m_selGrid.value(fid);
+    std::shuffle(list.begin(), list.end(), *QRandomGenerator::global());
+    for (int i = 0; i < list.size(); ++i)
+        m_selGrid[list[i]] = places[i];
+    if (!m_stepList.isEmpty()) {   // stepping: start again from the whole (shuffled) selection
+        m_selection = m_stepList;
+        m_stepIndex = -1;
+    }
+    notifyChanged(ProgrammerPart);
+    return int(list.size());
 }
 
 void Show::resetGrid()
@@ -1329,24 +1354,30 @@ void Show::rememberSelection()
 QString Show::stepSelection(int direction)
 {
     if (m_stepList.isEmpty()) {
-        if (m_selection.size() < 2)
+        if (selectionPlaces(m_selection).size() < 2)
             return m_selection.isEmpty() ? tr("Select fixtures first, then Next steps through them")
-                                         : tr("Only one fixture is selected");
+                                         : m_selection.size() == 1 ? tr("Only one fixture is selected")
+                                                                   : tr("The selected fixtures are stacked in one place");
         m_stepList = m_selection;
         m_stepIndex = -1;
     }
-    const int n = int(m_stepList.size());
+    // A step is a place in the selection matrix: fixtures stacked there step together.
+    const QVector<QVector<int>> places = selectionPlaces(m_stepList);
+    const int n = int(places.size());
     // -1 (the whole selection) sits between the last and the first.
     m_stepIndex += direction > 0 ? 1 : -1;
     if (m_stepIndex >= n)
         m_stepIndex = -1;
     else if (m_stepIndex < -1)
         m_stepIndex = n - 1;
-    m_selection = m_stepIndex < 0 ? m_stepList : QVector<int>{m_stepList[m_stepIndex]};
+    m_selection = m_stepIndex < 0 ? m_stepList : places[m_stepIndex];
     notifyChanged(ProgrammerPart);
     if (m_stepIndex < 0)
-        return tr("All %1 fixtures").arg(n);
-    return tr("Fixture %1  (%2 of %3)").arg(idText(m_stepList[m_stepIndex])).arg(m_stepIndex + 1).arg(n);
+        return tr("All %1 fixtures").arg(m_stepList.size());
+    QStringList ids;
+    for (int fid : places[m_stepIndex])
+        ids << idText(fid);
+    return tr("Fixture %1  (%2 of %3)").arg(ids.join(QStringLiteral(" + "))).arg(m_stepIndex + 1).arg(n);
 }
 
 QString Show::wholeSelection()
@@ -2484,9 +2515,49 @@ bool Show::assignSequence(int sequenceId, int page, int number)
         e.state = std::make_shared<PlaybackState>();
     e.sequenceId = sequenceId;
     e.rateMaster = 0;
+    e.inhibitGroup = 0;
     linkPlaybacks();
     notifyChanged(ExecutorsPart);
     return true;
+}
+
+bool Show::assignInhibitGroup(int groupId, int page, int number)
+{
+    if (!group(groupId) || number < 200)
+        return false;
+    Executor &e = ensureExecutor(page, number);
+    if (e.sequenceId && e.pb().isOn())
+        off(e, true);
+    e.state = std::make_shared<PlaybackState>();
+    e.sequenceId = 0;
+    e.rateMaster = 0;
+    e.inhibitGroup = groupId;
+    e.fader = 1.0;
+    if (executorKind(number, &e) == ExecKind::Button)
+        e.kind = ExecKind::Fader;   // a 400 set as a button gets its fader back
+    linkPlaybacks();
+    notifyChanged(ExecutorsPart);
+    return true;
+}
+
+QHash<int, double> Show::inhibitFactors() const
+{
+    QHash<int, double> out;
+    for (const Executor &e : m_executors) {
+        if (!e.inhibitGroup || e.fader >= 1.0)
+            continue;
+        const Group *g = group(e.inhibitGroup);
+        if (!g)
+            continue;
+        for (int fid : g->fixtures) {
+            auto it = out.find(fid);
+            if (it == out.end())
+                out.insert(fid, e.fader);
+            else
+                *it *= e.fader;
+        }
+    }
+    return out;
 }
 
 // ---- Rate masters -------------------------------------------------------------
@@ -2518,6 +2589,7 @@ bool Show::assignRateMaster(int id, int page, int number)
     e.state = std::make_shared<PlaybackState>();
     e.sequenceId = 0;
     e.rateMaster = id;
+    e.inhibitGroup = 0;
     e.fader = m->faderPosition();
     linkPlaybacks();
     notifyChanged(ExecutorsPart);
@@ -2526,6 +2598,8 @@ bool Show::assignRateMaster(int id, int page, int number)
 
 void Show::tapRateMaster(int id)
 {
+    if (forwarded(QStringLiteral("rateTap"), nullptr, {{"id", id}}))
+        return;
     if (id < 1 || id > m_rateMasters.size())
         return;
     RateMaster m = m_rateMasters[id - 1];
@@ -2536,6 +2610,8 @@ void Show::tapRateMaster(int id)
 
 void Show::resetRateMaster(int id)
 {
+    if (forwarded(QStringLiteral("rateReset"), nullptr, {{"id", id}}))
+        return;
     if (const RateMaster *cur = rateMaster(id)) {
         RateMaster m = *cur;
         m.value = m.defaultValue();
@@ -2556,6 +2632,8 @@ void Show::pressRateMasterKey(int id)
 
 void Show::toggleRateMasterFreeze(int id)
 {
+    if (forwarded(QStringLiteral("rateFreeze"), nullptr, {{"id", id}}))
+        return;
     if (const RateMaster *cur = rateMaster(id)) {
         RateMaster m = *cur;
         m.frozen = !m.frozen;
@@ -2625,9 +2703,38 @@ void Show::unassign(int page, int number)
     if (Executor *e = executor(page, number)) {
         e->sequenceId = 0;
         e->rateMaster = 0;
+        e->inhibitGroup = 0;
         e->state = std::make_shared<PlaybackState>();   // the sequence plays on elsewhere
         notifyChanged(ExecutorsPart);
     }
+}
+
+bool Show::moveExecutor(int fromPage, int fromNumber, int toPage, int toNumber, bool copy)
+{
+    const Executor *src = executor(fromPage, fromNumber);
+    if (!src || src->isEmpty() || (fromPage == toPage && fromNumber == toNumber))
+        return false;
+    Executor moved = *src;
+    moved.page = toPage;
+    moved.number = toNumber;
+    moved.flashHeld = moved.tempHeld = moved.swopHeld = false;
+    for (bool &d : moved.buttonDown)
+        d = false;
+    if (!copy) {
+        const auto there = m_executors.constFind(execKey(toPage, toNumber));
+        if (there != m_executors.constEnd() && !there->isEmpty()) {
+            Executor back = *there;   // swap: what was there goes where this came from
+            back.page = fromPage;
+            back.number = fromNumber;
+            m_executors.insert(execKey(fromPage, fromNumber), back);
+        } else {
+            m_executors.remove(execKey(fromPage, fromNumber));
+        }
+    }
+    m_executors.insert(execKey(toPage, toNumber), moved);
+    linkPlaybacks();
+    notifyChanged(ExecutorsPart);
+    return true;
 }
 
 Executor *Show::executorForSequence(int sequenceId)
@@ -2687,11 +2794,22 @@ void Show::startFade(Executor &e, int targetIndex, double fade, double delay, bo
     pb.xfadeTarget = -1;
     pb.sinceGo = 0.0;
     pb.stamp = ++m_stamp;
+    // Its note, for the playback notes window: kept until a cue with a note of its own starts.
+    if (const Cue &c = s->cues[targetIndex]; !c.notes.trimmed().isEmpty())
+        setLastNote({c.notes.trimmed(), s->id, s->name, c.displayNumber(), c.name, ++m_noteStamp});
     notifyChanged(ExecutorsPart);
+}
+
+void Show::setLastNote(const CueNote &n)
+{
+    m_lastNote = n;
+    emit noteShown();
 }
 
 void Show::go(Executor &e)
 {
+    if (forwarded(QStringLiteral("go"), &e))
+        return;
     const Sequence *s = sequence(e.sequenceId);
     if (!s || s->cues.isEmpty())
         return;
@@ -2724,6 +2842,8 @@ void Show::go(Executor &e)
 
 void Show::goBack(Executor &e)
 {
+    if (forwarded(QStringLiteral("goBack"), &e))
+        return;
     const Sequence *s = sequence(e.sequenceId);
     if (!s || e.pb().cueIndex <= 0)
         return;
@@ -2733,6 +2853,8 @@ void Show::goBack(Executor &e)
 
 void Show::gotoCue(Executor &e, int index, bool useFade)
 {
+    if (forwarded(QStringLiteral("goto"), &e, {{"cue", index}, {"useFade", useFade}}))
+        return;
     const Sequence *s = sequence(e.sequenceId);
     if (!s || index < 0 || index >= s->cues.size())
         return;
@@ -2741,6 +2863,8 @@ void Show::gotoCue(Executor &e, int index, bool useFade)
 
 void Show::gotoCue(Executor &e, int index, double fade)
 {
+    if (forwarded(QStringLiteral("gotoFade"), &e, {{"cue", index}, {"fade", fade}}))
+        return;
     const Sequence *s = sequence(e.sequenceId);
     if (!s || index < 0 || index >= s->cues.size())
         return;
@@ -2749,6 +2873,8 @@ void Show::gotoCue(Executor &e, int index, double fade)
 
 void Show::off(Executor &e, bool immediately)
 {
+    if (forwarded(QStringLiteral("off"), &e, {{"now", immediately}}))
+        return;
     // The sequence's Off line: fade out (intensity down, the rest holds) over its time.
     const Sequence *s = sequence(e.sequenceId);
     if (!immediately && s && e.pb().isOn() && !e.pb().goingOff && (s->offFade > 0 || s->offDelay > 0)) {
@@ -2779,6 +2905,8 @@ void Show::off(Executor &e, bool immediately)
 
 void Show::loadCue(Executor &e, int cueIndex)
 {
+    if (forwarded(QStringLiteral("load"), &e, {{"cue", cueIndex}}))
+        return;
     const Sequence *s = sequence(e.sequenceId);
     e.pb().loadedIndex = s && cueIndex >= 0 && cueIndex < s->cues.size() ? cueIndex : -1;
     notifyChanged(ExecutorsPart);
@@ -2786,6 +2914,8 @@ void Show::loadCue(Executor &e, int cueIndex)
 
 void Show::togglePause(Executor &e)
 {
+    if (forwarded(QStringLiteral("pause"), &e))
+        return;
     if (!e.pb().fading)
         return;
     e.pb().paused = !e.pb().paused;
@@ -2801,9 +2931,17 @@ void Show::releaseFlash(Executor &e, bool useOffTime)
 
 void Show::pressButton(Executor &e, int button, bool down)
 {
+    if (button >= 0 && button <= 2 && forwarded(QStringLiteral("button"), &e, {{"button", button}, {"down", down}})) {
+        e.buttonDown[button] = down;   // lit here at once; the primary's playback follows
+        return;
+    }
     if (button < 0 || button > 2)
         return;
     e.buttonDown[button] = down;
+    if (e.inhibitGroup) {   // an inhibit master's keys do nothing (its fader is the point)
+        notifyChanged(ExecutorsPart);
+        return;
+    }
     if (e.rateMaster) {
         // A rate master's keys: Learn (tap tempo), Reset or Freeze, as set on the executor.
         if (down) {
@@ -2917,7 +3055,17 @@ void Show::pressButton(Executor &e, int button, bool down)
 
 void Show::setFader(Executor &e, double v)
 {
+    if (forwarded(QStringLiteral("fader"), &e, {{"value", v}})) {
+        e.fader = std::clamp(v, 0.0, 1.0);   // the fader stays where it's pushed while the primary follows
+        notifyChanged(ExecutorsPart);
+        return;
+    }
     v = std::clamp(v, 0.0, 1.0);
+    if (e.inhibitGroup) {   // an inhibit master: the level is all there is
+        e.fader = v;
+        notifyChanged(ExecutorsPart);
+        return;
+    }
     if (e.rateMaster) {
         if (const RateMaster *cur = rateMaster(e.rateMaster)) {
             RateMaster m = *cur;
@@ -2997,12 +3145,19 @@ void Show::setFader(Executor &e, double v)
 
 void Show::setGrandMaster(double v)
 {
+    if (forwarded(QStringLiteral("grandMaster"), nullptr, {{"value", v}})) {
+        m_grandMaster = std::clamp(v, 0.0, 1.0);
+        notifyChanged(SettingsPart);
+        return;
+    }
     m_grandMaster = std::clamp(v, 0.0, 1.0);
     notifyChanged(SettingsPart);
 }
 
 void Show::setBlackout(bool on)
 {
+    if (forwarded(QStringLiteral("blackout"), nullptr, {{"on", on}}))
+        return;
     m_blackout = on;
     notifyChanged(SettingsPart);
 }
@@ -3011,6 +3166,29 @@ void Show::setHighlight(bool on)
 {
     m_highlight = on;
     notifyChanged(SettingsPart);
+}
+
+void Show::setLowlightOn(bool on)
+{
+    m_lowlightOn = on;
+    notifyChanged(SettingsPart);
+}
+
+void Show::setLowlightPreset(PresetRef ref)
+{
+    m_lowlightPreset = ref;
+    notifyChanged(SettingsPart | PresetsPart);
+}
+
+QVector<int> Show::lowlit() const
+{
+    QVector<int> out;
+    if (!m_highlight || !m_lowlightOn || m_stepList.isEmpty() || m_stepIndex < 0)
+        return out;
+    for (int fid : m_stepList)
+        if (!m_selection.contains(fid))
+            out << fid;
+    return out;
 }
 
 void Show::setDefaultCueTimes(double fade, double delay)
@@ -3032,82 +3210,96 @@ void Show::setProgFade(bool on, double seconds)
 // Persistence
 // ===========================================================================
 
+QJsonValue Show::sectionValue(const QString &k) const
+{
+    auto array = [](const auto &pool) {
+        QJsonArray a;
+        for (const auto &item : pool)
+            a.append(item.toJson());
+        return a;
+    };
+    if (k == QLatin1String("fixtureTypes")) {
+        // Every fixture type the show uses or brought in, so the file opens anywhere.
+        QSet<QString> typeIds;
+        for (const Fixture &f : m_fixtures)
+            typeIds.insert(f.typeId);
+        for (const FixtureType &t : m_library.showTypes())
+            typeIds.insert(t.id);
+        QStringList sorted(typeIds.begin(), typeIds.end());
+        sorted.sort();
+        QJsonArray types;
+        for (const QString &id : sorted)
+            if (const FixtureType *t = m_library.find(id))
+                types.append(t->toJson());
+        return types;
+    }
+    if (k == QLatin1String("patch")) return array(m_fixtures);
+    if (k == QLatin1String("groups")) return array(m_groups);
+    if (k == QLatin1String("presets")) {
+        QJsonArray presets;
+        for (const auto &pool : m_presets)
+            for (const Preset &p : pool)
+                presets.append(p.toJson());
+        return presets;
+    }
+    if (k == QLatin1String("sequences")) return array(m_sequences);
+    if (k == QLatin1String("executors")) {
+        QJsonArray executors;
+        for (const Executor &e : m_executors)
+            if (!e.isEmpty() || e.kind != ExecKind::Fader)
+                executors.append(e.toJson());
+        return executors;
+    }
+    if (k == QLatin1String("defaults")) return valueTableToJson(m_defaults);
+    if (k == QLatin1String("effects")) return array(m_effects);
+    if (k == QLatin1String("shapes")) return array(m_shapes);
+    if (k == QLatin1String("pages")) {
+        QJsonArray pages;
+        for (auto it = m_pageNames.begin(); it != m_pageNames.end(); ++it)
+            pages.append(QJsonObject{{"page", it.key()}, {"name", it.value()}});
+        return pages;
+    }
+    if (k == QLatin1String("views")) return array(m_views);
+    if (k == QLatin1String("spreads")) return array(m_spreads);
+    if (k == QLatin1String("rateMasters")) {
+        QJsonArray rateMasters;
+        for (const RateMaster &m : m_rateMasters)
+            if (m.toJson() != RateMaster::defaultFor(m.id).toJson())   // only what differs from a new show
+                rateMasters.append(m.toJson());
+        return rateMasters;
+    }
+    if (k == QLatin1String("macros")) return array(m_macros);
+    if (k == QLatin1String("plots")) return array(m_plots);
+    if (k == QLatin1String("images")) return array(m_images);
+    if (k == QLatin1String("curves")) return array(m_curves);
+    if (k == QLatin1String("parked")) {
+        QJsonArray parked;
+        for (auto f = m_parked.begin(); f != m_parked.end(); ++f)
+            for (auto a = f->begin(); a != f->end(); ++a)
+                parked.append(QJsonObject{{"fixture", f.key()}, {"attribute", a.key()}, {"value", a.value()}});
+        return parked;
+    }
+    if (k == QLatin1String("name")) return m_name;
+    if (k == QLatin1String("settings"))
+        return QJsonObject{{"page", m_page}, {"grandMaster", m_grandMaster},
+                           {"selectedSequence", m_selectedSequence},
+                           {"progFade", m_progFadeOn}, {"progFadeTime", m_progFadeTime},
+                           {"cueFade", m_defaultCueFade}, {"cueDelay", m_defaultCueDelay},
+                           {"lowlight", m_lowlightOn},
+                           {"lowlightPreset", QJsonArray{m_lowlightPreset.first, m_lowlightPreset.second}}};
+    if (m_extra.contains(k))
+        return m_extra[k];
+    return QJsonValue::Undefined;
+}
+
 QJsonObject Show::toJson() const
 {
-    QSet<QString> typeIds;
-    QJsonArray fixtures;
-    for (const Fixture &f : m_fixtures) {
-        fixtures.append(f.toJson());
-        typeIds.insert(f.typeId);
-    }
-    // Every fixture type the show uses or brought in, so the file opens anywhere.
-    for (const FixtureType &t : m_library.showTypes())
-        typeIds.insert(t.id);
-    QJsonArray types;
-    for (const QString &id : typeIds)
-        if (const FixtureType *t = m_library.find(id))
-            types.append(t->toJson());
-    QJsonArray groups;
-    for (const Group &g : m_groups)
-        groups.append(g.toJson());
-    QJsonArray presets;
-    for (const auto &pool : m_presets)
-        for (const Preset &p : pool)
-            presets.append(p.toJson());
-    QJsonArray sequences;
-    for (const Sequence &s : m_sequences)
-        sequences.append(s.toJson());
-    QJsonArray executors;
-    for (const Executor &e : m_executors)
-        if (!e.isEmpty() || e.kind != ExecKind::Fader)
-            executors.append(e.toJson());
-    QJsonArray effects;
-    for (const Effect &e : m_effects)
-        effects.append(e.toJson());
-    QJsonArray shapes;
-    for (const Shape &sh : m_shapes)
-        shapes.append(sh.toJson());
-    QJsonArray pages;
-    for (auto it = m_pageNames.begin(); it != m_pageNames.end(); ++it)
-        pages.append(QJsonObject{{"page", it.key()}, {"name", it.value()}});
-    QJsonArray views;
-    for (const StoredView &v : m_views)
-        views.append(v.toJson());
-    QJsonArray spreads;
-    for (const Spread &m : m_spreads)
-        spreads.append(m.toJson());
-    QJsonArray rateMasters;
-    for (const RateMaster &m : m_rateMasters)
-        if (m.toJson() != RateMaster::defaultFor(m.id).toJson())   // only what differs from a new show
-            rateMasters.append(m.toJson());
-
-    QJsonArray macros;
-    for (const Macro &m : m_macros)
-        macros.append(m.toJson());
-    QJsonArray plots;
-    for (const Plot &p : m_plots)
-        plots.append(p.toJson());
-    QJsonArray images;
-    for (const PoolImage &img : m_images)
-        images.append(img.toJson());
-
-    QJsonArray parked;
-    for (auto f = m_parked.begin(); f != m_parked.end(); ++f)
-        for (auto a = f->begin(); a != f->end(); ++a)
-            parked.append(QJsonObject{{"fixture", f.key()}, {"attribute", a.key()}, {"value", a.value()}});
-
-    QJsonObject o{
-        {"format", "lumora-show"}, {"version", 2}, {"name", m_name},
-        {"fixtureTypes", types}, {"patch", fixtures}, {"groups", groups},
-        {"presets", presets}, {"sequences", sequences}, {"executors", executors},
-        {"defaults", valueTableToJson(m_defaults)},
-        {"effects", effects}, {"shapes", shapes}, {"pages", pages},
-        {"views", views}, {"spreads", spreads}, {"parked", parked}, {"rateMasters", rateMasters}, {"macros", macros}, {"plots", plots}, {"images", images},
-        {"settings", QJsonObject{{"page", m_page}, {"grandMaster", m_grandMaster},
-                                 {"selectedSequence", m_selectedSequence},
-                                 {"progFade", m_progFadeOn}, {"progFadeTime", m_progFadeTime},
-                                 {"cueFade", m_defaultCueFade}, {"cueDelay", m_defaultCueDelay}}},
-    };
+    static const QStringList keys = {"name", "fixtureTypes", "patch", "groups", "presets", "sequences", "executors", "defaults",
+                                     "effects", "shapes", "pages", "views", "spreads", "parked", "rateMasters", "macros",
+                                     "plots", "images", "curves", "settings"};
+    QJsonObject o{{"format", "lumora-show"}, {"version", 2}};
+    for (const QString &k : keys)
+        o[k] = sectionValue(k);
     for (auto it = m_extra.begin(); it != m_extra.end(); ++it)
         o[it.key()] = it.value();
     return o;
@@ -3201,6 +3393,15 @@ bool Show::fromJson(const QJsonObject &o, QString *error)
         }
     }
     imagesIntoPool();
+    // Curves (shows from before them have the built-in ones).
+    if (o.contains("curves")) {
+        m_curves.clear();
+        for (const QJsonValue &v : o["curves"].toArray()) {
+            const Curve c = Curve::fromJson(v.toObject());
+            if (c.id > 0)
+                m_curves.insert(c.id, c);
+        }
+    }
     for (const QJsonValue &v : o["macros"].toArray()) {
         const Macro m = Macro::fromJson(v.toObject());
         if (m.id > 0)
@@ -3248,12 +3449,19 @@ bool Show::fromJson(const QJsonObject &o, QString *error)
     m_progFadeTime = settings["progFadeTime"].toDouble(2.0);
     m_defaultCueFade = settings["cueFade"].toDouble(2.0);
     m_defaultCueDelay = settings["cueDelay"].toDouble(0.0);
+    m_lowlightOn = settings["lowlight"].toBool(true);
+    {
+        const QJsonArray ll = settings["lowlightPreset"].toArray();
+        m_lowlightPreset = {ll.at(0).toInt(0), ll.at(1).toInt(0)};
+    }
     static const QStringList known = {"format", "version", "name", "fixtureTypes", "patch", "groups",
                                       "presets", "sequences", "executors", "settings", "effects", "shapes", "macros", "plots", "images",
-                                      "pages", "defaults", "views", "spreads", "parked", "rateMasters"};
+                                      "pages", "defaults", "views", "spreads", "parked", "rateMasters", "curves"};
     for (auto it = o.begin(); it != o.end(); ++it)
         if (!known.contains(it.key()))
             m_extra[it.key()] = it.value();
+    m_grid.clear();
+    m_gridTiming = GridTiming::fromJson(m_extra.value(QStringLiteral("playbackGrid")).toObject());
     linkPlaybacks();
     // Playbacks saved running carry on: newer ones keep winning, fades keep their own times.
     for (Executor &e : m_executors) {
@@ -3271,6 +3479,689 @@ bool Show::fromJson(const QJsonObject &o, QString *error)
     }
     notifyChanged(AllParts);
     return true;
+}
+
+// ===========================================================================
+// Playback grid
+// ===========================================================================
+
+QJsonObject Show::GridTiming::toJson() const
+{
+    return {{"fadeFrom", fadeFrom}, {"fadeTo", fadeTo}, {"delayFrom", delayFrom}, {"delayTo", delayTo}, {"spread", spreadId}};
+}
+
+Show::GridTiming Show::GridTiming::fromJson(const QJsonObject &o)
+{
+    GridTiming t;
+    t.fadeFrom = std::max(0.0, o["fadeFrom"].toDouble());
+    t.fadeTo = std::max(0.0, o["fadeTo"].toDouble());
+    t.delayFrom = std::max(0.0, o["delayFrom"].toDouble());
+    t.delayTo = std::max(0.0, o["delayTo"].toDouble());
+    t.spreadId = o["spread"].toInt();
+    return t;
+}
+
+void Show::setGridTiming(const GridTiming &t)
+{
+    m_gridTiming = t;
+    m_extra[QStringLiteral("playbackGrid")] = t.toJson();
+    notifyChanged(SettingsPart);
+}
+
+int Show::gridActive(int groupId, int presetType) const
+{
+    const auto it = m_grid.constFind({groupId, presetType});
+    if (it == m_grid.constEnd() || !it->exec.pb().isOn() || it->exec.pb().goingOff)
+        return 0;
+    return it->presetId;
+}
+
+QList<Executor *> Show::gridExecutors()
+{
+    QList<Executor *> out;
+    for (auto it = m_grid.begin(); it != m_grid.end();) {
+        if (!it->exec.pb().isOn()) {   // gone: its release finished
+            it = m_grid.erase(it);
+            continue;
+        }
+        out << &it->exec;
+        ++it;
+    }
+    return out;
+}
+
+void Show::setGridLoading(bool on)
+{
+    m_gridLoading = on;
+    m_gridPending.clear();
+    notifyChanged(ExecutorsPart);
+}
+
+void Show::gridTake()
+{
+    const QMap<QPair<int, int>, int> pending = m_gridPending;
+    m_gridLoading = false;
+    m_gridPending.clear();
+    const Batch batch(this);
+    for (auto it = pending.begin(); it != pending.end(); ++it) {
+        if (it.value() < 0)
+            gridRelease(it.key().first, it.key().second);
+        else if (gridActive(it.key().first, it.key().second) != it.value())
+            gridPress(it.key().first, it.key().second, it.value());
+    }
+    notifyChanged(ExecutorsPart);
+}
+
+bool Show::gridPress(int groupId, int presetType, int presetId)
+{
+    if (m_gridLoading) {
+        // Loading: mark it. Tapped again, unmarked; a cell that's playing, marked to let go.
+        const QPair<int, int> key{groupId, presetType};
+        const int now = m_gridPending.value(key);
+        if (now == presetId || (now < 0 && gridActive(groupId, presetType) == presetId))
+            m_gridPending.remove(key);
+        else
+            m_gridPending.insert(key, gridActive(groupId, presetType) == presetId ? -1 : presetId);
+        notifyChanged(ExecutorsPart);
+        return false;
+    }
+    if (forwarded(QStringLiteral("grid"), nullptr, {{"group", groupId}, {"type", presetType}, {"preset", presetId}}))
+        return gridActive(groupId, presetType) != presetId;
+    if (!group(groupId) || !preset(presetType, presetId))
+        return false;
+    if (gridActive(groupId, presetType) == presetId) {
+        gridRelease(groupId, presetType);
+        return false;
+    }
+    GridPlayback &g = m_grid[{groupId, presetType}];
+    g.group = groupId;
+    g.presetType = presetType;
+    startGrid(g, presetId);
+    notifyChanged(ExecutorsPart);
+    return true;
+}
+
+void Show::startGrid(GridPlayback &g, int presetId)
+{
+    const Group *grp = group(g.group);
+    const Preset *pr = preset(g.presetType, presetId);
+    if (!grp || !pr)
+        return;
+    // Taking over in its row: what played there crosses into this (its effects fade out as
+    // the new ones fade in, instead of stopping at once).
+    if (g.exec.pb().isOn() && g.presetId > 0) {
+        g.prevPresetId = g.presetId;
+        g.prevFids = g.fids;
+        g.prevGrid = g.grid;
+        g.prevSpreadId = g.spreadId;
+    } else {
+        g.prevPresetId = 0;
+    }
+    g.presetId = presetId;
+    g.exec.number = -1;   // on no page
+    g.exec.sequenceId = 0;
+    g.exec.fader = 1.0;
+    // The group, thinned and laid out by the chosen spread, as a blueprint line would.
+    QVector<int> fids = grp->fixtures;
+    QVector<QPoint> grid = grp->grid.size() == fids.size() ? grp->grid : QVector<QPoint>();
+    if (grid.isEmpty())
+        for (int i = 0; i < fids.size(); ++i)
+            grid << QPoint(i, 0);
+    const Spread *sp = m_gridTiming.spreadId ? spread(m_gridTiming.spreadId) : nullptr;
+    const Spread *sx = sp && (sp->onX || !sp->onY) ? sp : nullptr;
+    const Spread *sy = sp && sp->onY ? sp : nullptr;
+    fids = applySpreads(sx, sy, fids, &grid);
+    g.fids = fids;
+    g.grid = grid;
+    g.spreadId = sp ? sp->id : 0;
+    const QVector<double> frac = gridTimeFractions(sx, sy, fids, grid);
+    const GridTiming &t = m_gridTiming;
+    RawTable to, from;
+    TimingTable timing;
+    double duration = 0.0;
+    for (int i = 0; i < fids.size(); ++i) {
+        const double fade = t.fadeFrom + (t.fadeTo - t.fadeFrom) * frac.value(i);
+        const double delay = t.delayFrom + (t.delayTo - t.delayFrom) * frac.value(i);
+        duration = std::max(duration, fade + delay);
+        // The fixture and its subfixtures: whatever the preset has for each.
+        for (int fid : QVector<int>{fids[i]} + cellsOf(fids[i])) {
+            const FixtureMode *m = fixtureMode(fid);
+            if (!m)
+                continue;
+            for (const ChannelDef &c : m->channels) {
+                double v = 0.0;
+                if (!presetValue(*pr, fid, c.attribute, &v))
+                    continue;
+                to[fid][c.attribute] = v;
+                const auto out = m_lastOutput.constFind(fid);
+                from[fid][c.attribute] = out != m_lastOutput.constEnd() && out->contains(c.attribute) ? out->value(c.attribute)
+                                         : isIntensity(c.attribute) ? 0.0 : defaultValue(fid, c.attribute);
+                timing[fid][QStringLiteral("*")] = AttrTiming{fade, delay};
+            }
+        }
+    }
+    // Taking over in its row, as the next cue in a cue list would: what the row played that the
+    // new preset doesn't have tracks on (a dimmer level under a dimmer effect, a color under a
+    // color effect), so the new preset's effects cross from it instead of from what's underneath.
+    if (g.exec.pb().isOn() && !g.exec.pb().goingOff) {
+        const RawTable &was = g.exec.pb().to;
+        for (auto f = was.begin(); f != was.end(); ++f)
+            for (auto a = f->begin(); a != f->end(); ++a)
+                if (!to.value(f.key()).contains(a.key())) {
+                    to[f.key()][a.key()] = a.value();
+                    const auto out = m_lastOutput.constFind(f.key());
+                    from[f.key()][a.key()] = out != m_lastOutput.constEnd() && out->contains(a.key()) ? out->value(a.key()) : a.value();
+                    if (!timing.contains(f.key()))
+                        timing[f.key()][QStringLiteral("*")] = AttrTiming{std::max(t.fadeFrom, t.fadeTo), std::min(t.delayFrom, t.delayTo)};
+                }
+    }
+    PlaybackState pb;
+    pb.cueIndex = 0;
+    pb.from = from;
+    pb.to = to;
+    pb.current = from;
+    pb.timing = timing;
+    pb.fadeTime = std::max(t.fadeFrom, t.fadeTo);
+    pb.delayTime = std::min(t.delayFrom, t.delayTo);
+    pb.duration = duration;
+    pb.fading = duration > 1e-9;
+    if (!pb.fading)
+        pb.current = to;
+    pb.stamp = ++m_stamp;
+    *g.exec.state = pb;
+}
+
+void Show::gridDrop(const Executor *e)
+{
+    for (auto it = m_grid.begin(); it != m_grid.end(); ++it)
+        if (&it->exec == e) {
+            m_grid.erase(it);
+            notifyChanged(ExecutorsPart);
+            return;
+        }
+}
+
+QVector<EffectInstance> Show::gridEffects(const Executor *e, bool previous) const
+{
+    QVector<EffectInstance> out;
+    for (const GridPlayback &g : m_grid) {
+        if (&g.exec != e)
+            continue;
+        const Preset *pr = preset(g.presetType, previous ? g.prevPresetId : g.presetId);
+        if (!pr)
+            break;
+        const QVector<int> &fids = previous ? g.prevFids : g.fids;
+        const QVector<QPoint> &grid = previous ? g.prevGrid : g.grid;
+        const Spread *m = spread(previous ? g.prevSpreadId : g.spreadId);
+        for (const EffectInstance &spec : pr->effects) {
+            EffectInstance inst = spec;
+            inst.fixtures = presetEffectFixtures(spec, fids);
+            if (inst.fixtures.isEmpty())
+                continue;
+            inst.scope = EffectInstance::Universal;
+            inst.types.clear();
+            for (int fid : inst.fixtures)
+                inst.grid << grid.value(int(fids.indexOf(fid)));
+            if (m && m->onY) {
+                inst.hasLayoutY = true;
+                inst.layoutY = *m;
+            }
+            if (m && (m->onX || !m->onY)) {
+                inst.hasLayout = true;
+                inst.layout = *m;
+            }
+            out << inst;
+        }
+        break;
+    }
+    return out;
+}
+
+void Show::gridRelease(int groupId, int presetType)
+{
+    if (m_gridLoading) {   // a row to let go, on Take
+        if (gridActive(groupId, presetType))
+            m_gridPending.insert({groupId, presetType}, -1);
+        else
+            m_gridPending.remove({groupId, presetType});
+        notifyChanged(ExecutorsPart);
+        return;
+    }
+    if (forwarded(QStringLiteral("gridRelease"), nullptr, {{"group", groupId}, {"type", presetType}}))
+        return;
+    auto it = m_grid.find({groupId, presetType});
+    if (it == m_grid.end())
+        return;
+    PlaybackState &pb = it->exec.pb();
+    if (!pb.isOn() || pb.goingOff)
+        return;
+    // Back to what's underneath, with the fades and delays laid out across the group by the
+    // spread, as it came in (the engine blends each fixture out in its own time).
+    const GridTiming &t = m_gridTiming;
+    const Spread *sp = t.spreadId ? spread(t.spreadId) : nullptr;
+    const Spread *sx = sp && (sp->onX || !sp->onY) ? sp : nullptr;
+    const Spread *sy = sp && sp->onY ? sp : nullptr;
+    const QVector<double> frac = gridTimeFractions(sx, sy, it->fids, it->grid);
+    TimingTable timing;
+    double duration = 0.0;
+    for (int i = 0; i < it->fids.size(); ++i) {
+        const double fade = t.fadeFrom + (t.fadeTo - t.fadeFrom) * frac.value(i);
+        const double delay = t.delayFrom + (t.delayTo - t.delayFrom) * frac.value(i);
+        duration = std::max(duration, fade + delay);
+        for (int fid : QVector<int>{it->fids[i]} + cellsOf(it->fids[i]))
+            timing[fid][QStringLiteral("*")] = AttrTiming{fade, delay};
+    }
+    pb.from = pb.current;
+    pb.to.clear();
+    pb.timing = timing;
+    pb.fadeTime = std::max(t.fadeFrom, t.fadeTo);
+    pb.delayTime = std::min(t.delayFrom, t.delayTo);
+    pb.duration = duration;
+    pb.elapsed = 0.0;
+    pb.fading = true;
+    pb.goingOff = true;
+    if (duration <= 1e-9)
+        m_grid.erase(it);
+    notifyChanged(ExecutorsPart);
+}
+
+void Show::gridReleaseAll()
+{
+    if (forwarded(QStringLiteral("gridReleaseAll"), nullptr))
+        return;
+    const bool loading = m_gridLoading;   // Release all is at once, loading or not
+    m_gridLoading = false;
+    const auto keys = m_grid.keys();
+    for (const auto &k : keys)
+        gridRelease(k.first, k.second);
+    m_gridLoading = loading;
+}
+
+// ===========================================================================
+// Curves
+// ===========================================================================
+
+const Curve *Show::curve(int id) const
+{
+    auto it = m_curves.constFind(id);
+    return it == m_curves.constEnd() ? nullptr : &it.value();
+}
+
+void Show::setCurve(const Curve &c)
+{
+    if (c.id <= 0)
+        return;
+    m_curves.insert(c.id, c);
+    notifyChanged(PatchPart);
+}
+
+void Show::deleteCurve(int id)
+{
+    if (!m_curves.remove(id))
+        return;
+    for (Fixture &f : m_fixtures)
+        for (auto it = f.curves.begin(); it != f.curves.end();)
+            it = it.value() == id ? f.curves.erase(it) : std::next(it);
+    rebuildCells();
+    notifyChanged(PatchPart);
+}
+
+int Show::nextFreeCurve() const
+{
+    int id = 1;
+    while (m_curves.contains(id))
+        ++id;
+    return id;
+}
+
+const Curve *Show::curveFor(int fid, const QString &attribute) const
+{
+    auto f = m_fixtures.constFind(fid);
+    if (f == m_fixtures.constEnd()) {
+        const Fixture *cell = fixture(fid);
+        if (!cell || !cell->master)
+            return nullptr;
+        f = m_fixtures.constFind(cell->master);
+        if (f == m_fixtures.constEnd())
+            return nullptr;
+    }
+    const auto c = f->curves.constFind(attribute);
+    return c == f->curves.constEnd() ? nullptr : curve(c.value());
+}
+
+int Show::setFixtureCurve(const QVector<int> &fids, const QString &attribute, int curveId)
+{
+    int n = 0;
+    for (int fid : fids) {
+        auto f = m_fixtures.find(fid);
+        if (f == m_fixtures.end()) {
+            const Fixture *cell = fixture(fid);
+            f = cell && cell->master ? m_fixtures.find(cell->master) : m_fixtures.end();
+        }
+        if (f == m_fixtures.end())
+            continue;
+        if (curveId > 0 && m_curves.contains(curveId))
+            f->curves.insert(attribute, curveId);
+        else
+            f->curves.remove(attribute);
+        ++n;
+    }
+    if (n) {
+        rebuildCells();
+        notifyChanged(PatchPart);
+    }
+    return n;
+}
+
+// ===========================================================================
+// Sessions
+// ===========================================================================
+
+bool Show::forwarded(const QString &op, const Executor *e, const QJsonObject &args)
+{
+    if (!m_forward)
+        return false;
+    QJsonObject a = args;
+    a["op"] = op;
+    if (e) {
+        a["page"] = e->page;
+        a["number"] = e->number;
+    }
+    return m_forward(a);
+}
+
+bool Show::runPlaybackAction(const QJsonObject &a)
+{
+    const QString op = a["op"].toString();
+    if (op == QLatin1String("grandMaster")) {
+        setGrandMaster(a["value"].toDouble());
+        return true;
+    }
+    if (op == QLatin1String("blackout")) {
+        setBlackout(a["on"].toBool());
+        return true;
+    }
+    if (op == QLatin1String("grid")) {
+        gridPress(a["group"].toInt(), a["type"].toInt(), a["preset"].toInt());
+        return true;
+    }
+    if (op == QLatin1String("gridRelease")) {
+        gridRelease(a["group"].toInt(), a["type"].toInt());
+        return true;
+    }
+    if (op == QLatin1String("gridReleaseAll")) {
+        gridReleaseAll();
+        return true;
+    }
+    if (op == QLatin1String("rateTap") || op == QLatin1String("rateReset") || op == QLatin1String("rateFreeze")) {
+        const int id = a["id"].toInt();
+        if (op == QLatin1String("rateTap"))
+            tapRateMaster(id);
+        else if (op == QLatin1String("rateReset"))
+            resetRateMaster(id);
+        else
+            toggleRateMasterFreeze(id);
+        return true;
+    }
+    Executor *e = executor(a["page"].toInt(), a["number"].toInt());
+    if (!e)
+        return false;
+    if (op == QLatin1String("go")) go(*e);
+    else if (op == QLatin1String("goBack")) goBack(*e);
+    else if (op == QLatin1String("goto")) gotoCue(*e, a["cue"].toInt(), a["useFade"].toBool(true));
+    else if (op == QLatin1String("gotoFade")) gotoCue(*e, a["cue"].toInt(), a["fade"].toDouble());
+    else if (op == QLatin1String("off")) off(*e, a["now"].toBool());
+    else if (op == QLatin1String("load")) loadCue(*e, a["cue"].toInt(-1));
+    else if (op == QLatin1String("pause")) togglePause(*e);
+    else if (op == QLatin1String("button")) pressButton(*e, a["button"].toInt(), a["down"].toBool());
+    else if (op == QLatin1String("fader")) setFader(*e, a["value"].toDouble());
+    else return false;
+    return true;
+}
+
+namespace {
+// Keys of the show that stay on each station.
+const QStringList &stationOwnKeys()
+{
+    static const QStringList keys = {"interface", "effectPhases", "format", "version", "midi", "outputs"};
+    return keys;
+}
+// The settings the stations share (the page and selected sequence are each station's own; the
+// grand master travels with what's running).
+const QStringList &sharedSettings()
+{
+    static const QStringList keys = {"progFade", "progFadeTime", "cueFade", "cueDelay", "lowlight", "lowlightPreset"};
+    return keys;
+}
+} // namespace
+
+QStringList Show::sectionKeys(Parts parts)
+{
+    QStringList k;
+    if (parts & PatchPart) k << "fixtureTypes" << "patch" << "defaults" << "curves";
+    if (parts & GroupsPart) k << "groups";
+    if (parts & PresetsPart) k << "presets";
+    if (parts & SequencesPart) k << "sequences";
+    if (parts & ExecutorsPart) k << "executors" << "pages" << "rateMasters";
+    if (parts & SettingsPart) k << "settings" << "name" << "*extra";
+    if (parts & EffectsPart) k << "effects" << "shapes" << "rateMasters";
+    if (parts & ViewsPart) k << "views";
+    if (parts & SpreadsPart) k << "spreads";
+    if (parts & ParkPart) k << "parked";
+    if (parts & MacrosPart) k << "macros";
+    if (parts & PlotsPart) k << "plots";
+    if (parts & ImagesPart) k << "images";
+    k.removeDuplicates();
+    return k;
+}
+
+QStringList Show::allSectionKeys() const
+{
+    QStringList k = sectionKeys(AllParts);
+    k.removeAll(QStringLiteral("*extra"));
+    for (auto it = m_extra.begin(); it != m_extra.end(); ++it)
+        if (!stationOwnKeys().contains(it.key()))
+            k << it.key();
+    return k;
+}
+
+QJsonObject Show::sectionsJson(const QStringList &keysIn) const
+{
+    QStringList keys = keysIn;
+    if (keys.removeAll(QStringLiteral("*extra")))
+        for (auto it = m_extra.begin(); it != m_extra.end(); ++it)
+            if (!stationOwnKeys().contains(it.key()) && !keys.contains(it.key()))
+                keys << it.key();
+    QJsonObject out;
+    for (const QString &k : keys) {
+        if (stationOwnKeys().contains(k))
+            continue;
+        if (k == QLatin1String("executors")) {
+            QJsonArray arr;   // how they're set up; what's running is the primary's (liveJson)
+            for (const Executor &e : m_executors)
+                if (!e.isEmpty() || e.kind != ExecKind::Fader)
+                    arr.append(e.toJson(false));
+            out[k] = arr;
+        } else if (k == QLatin1String("rateMasters")) {
+            QJsonArray arr;
+            for (const RateMaster &m : m_rateMasters)
+                arr.append(m.toJson());
+            out[k] = arr;
+        } else if (k == QLatin1String("settings")) {
+            const QJsonObject all = sectionValue(k).toObject();
+            QJsonObject shared;
+            for (const QString &sk : sharedSettings())
+                shared[sk] = all[sk];
+            out[k] = shared;
+        } else if (const QJsonValue v = sectionValue(k); !v.isUndefined()) {
+            out[k] = v;
+        } else {
+            out[k] = QJsonValue::Null;   // gone (an extra section removed)
+        }
+    }
+    return out;
+}
+
+void Show::applySections(const QJsonObject &sections)
+{
+    if (sections.isEmpty())
+        return;
+    // Through a show of its own: this show as it is with those sections in, read as a show file
+    // reads. Then into this one, keeping what's running and what's this station's own.
+    QJsonObject full = toJson();
+    for (auto it = sections.begin(); it != sections.end(); ++it) {
+        const QString &k = it.key();
+        if (stationOwnKeys().contains(k))
+            continue;
+        if (k == QLatin1String("settings")) {
+            QJsonObject st = full["settings"].toObject();
+            const QJsonObject in = it.value().toObject();
+            for (auto s = in.begin(); s != in.end(); ++s)
+                st[s.key()] = s.value();
+            full["settings"] = st;
+        } else if (it.value().isNull()) {
+            full.remove(k);
+        } else {
+            full[k] = it.value();
+        }
+    }
+    Show tmp;
+    tmp.m_library = m_library;
+    if (!tmp.fromJson(full))
+        return;
+    Snapshot snap = tmp.snapshot();
+    snap.selection = m_selection;
+    snap.programmer = m_programmer;
+    snap.progEffects = m_progEffects;
+    snap.selGrid = m_selGrid;
+    snap.gridCursor = m_gridCursor;
+    snap.activeSpread = m_activeSpread;
+    snap.activeSpreadY = m_activeSpreadY;
+    snap.spreadXOn = m_spreadXOn;
+    snap.spreadYOn = m_spreadYOn;
+    for (const QString &k : stationOwnKeys())
+        if (m_extra.contains(k))
+            snap.extra[k] = m_extra[k];
+        else
+            snap.extra.remove(k);
+    // Rate masters as they're set up come in whole (restore keeps only their names and settings).
+    const bool masters = sections.contains(QStringLiteral("rateMasters"));
+    const Batch batch(this);
+    restore(snap);
+    if (masters)
+        for (int i = 0; i < m_rateMasters.size() && i < tmp.m_rateMasters.size(); ++i) {
+            const double live = m_rateMasters[i].value;
+            const bool frozen = m_rateMasters[i].frozen;
+            m_rateMasters[i] = tmp.m_rateMasters[i];
+            m_rateMasters[i].value = live;
+            m_rateMasters[i].frozen = frozen;
+        }
+    if (sections.contains(QStringLiteral("plots"))) {
+        m_plots = tmp.m_plots;
+        notifyChanged(PlotsPart);
+    }
+    if (sections.contains(QStringLiteral("settings"))) {
+        m_lowlightOn = tmp.m_lowlightOn;
+        m_lowlightPreset = tmp.m_lowlightPreset;
+    }
+}
+
+QJsonObject Show::liveJson() const
+{
+    QJsonArray execs;
+    for (const Executor &e : m_executors)
+        if (!e.isEmpty())
+            execs.append(e.toJson(true, true));
+    QJsonArray masters;
+    for (const RateMaster &m : m_rateMasters)
+        masters.append(m.toJson());
+    QJsonArray grid;   // the grid's playbacks, with what they play
+    for (const GridPlayback &g : m_grid) {
+        Executor copy = g.exec;
+        copy.sequenceId = 1;   // so its playback is written
+        QJsonObject o = copy.toJson(true, true);
+        o["group"] = g.group;
+        o["presetType"] = g.presetType;
+        o["presetId"] = g.presetId;
+        grid.append(o);
+    }
+    return QJsonObject{{"executors", execs}, {"rateMasters", masters}, {"grid", grid}, {"grandMaster", m_grandMaster},
+                       {"blackout", m_blackout}, {"lastGo", m_lastGoSequence},
+                       {"note", QJsonObject{{"text", m_lastNote.text}, {"sequence", m_lastNote.sequenceId},
+                                            {"sequenceName", m_lastNote.sequenceName}, {"cue", m_lastNote.cue},
+                                            {"cueName", m_lastNote.cueName}, {"stamp", double(m_lastNote.stamp)}}}};
+}
+
+void Show::applyLive(const QJsonObject &live)
+{
+    // Each executor's playback and keys as the primary has them (how they're set up comes with
+    // the sections; one the primary has that isn't here yet waits for them).
+    QHash<int, QJsonObject> incoming;
+    for (const QJsonValue &v : live["executors"].toArray()) {
+        const QJsonObject o = v.toObject();
+        incoming.insert(execKey(o["page"].toInt(1), o["number"].toInt(201)), o);
+    }
+    QSet<const PlaybackState *> done;
+    for (auto it = m_executors.begin(); it != m_executors.end(); ++it) {
+        Executor &e = it.value();
+        const auto in = incoming.constFind(it.key());
+        if (in == incoming.constEnd()) {
+            if (e.sequenceId && !done.contains(e.state.get()) && (e.pb().isOn() || e.pb().loadedIndex >= 0)) {
+                done.insert(e.state.get());
+                e.pb() = PlaybackState();
+            }
+            continue;
+        }
+        const Executor from = Executor::fromJson(*in);
+        if (from.sequenceId != e.sequenceId || from.rateMaster != e.rateMaster || from.inhibitGroup != e.inhibitGroup)
+            continue;   // set up differently here: the sections will tell
+        e.fader = from.fader;
+        e.flashHeld = from.flashHeld;
+        e.tempHeld = from.tempHeld;
+        e.swopHeld = from.swopHeld;
+        e.flashStartedPlayback = from.flashStartedPlayback;
+        for (int b = 0; b < 3; ++b)
+            e.buttonDown[b] = from.buttonDown[b];
+        if (e.sequenceId && !done.contains(e.state.get())) {
+            done.insert(e.state.get());
+            PlaybackState pb = *from.state;
+            const Sequence *sq = sequence(e.sequenceId);
+            if (!sq || pb.cueIndex >= sq->cues.size())
+                pb = PlaybackState();
+            else if (pb.fading && !pb.goingOff && pb.cueIndex >= 0)
+                pb.timing = cueTiming(sq->cues[pb.cueIndex]);
+            m_stamp = std::max(m_stamp, pb.stamp);
+            e.pb() = pb;
+        }
+    }
+    m_grid.clear();
+    for (const QJsonValue &v : live["grid"].toArray()) {
+        const QJsonObject o = v.toObject();
+        GridPlayback g;
+        g.group = o["group"].toInt();
+        g.presetType = o["presetType"].toInt();
+        g.presetId = o["presetId"].toInt();
+        QJsonObject ex = o;
+        ex["sequence"] = 0;
+        g.exec.number = -1;
+        if (o.contains("playback")) {
+            Executor tmp = Executor::fromJson(QJsonObject{{"sequence", 1}, {"playback", o["playback"]}});
+            *g.exec.state = *tmp.state;
+        }
+        if (g.exec.pb().fading && !g.exec.pb().goingOff)
+            g.exec.pb().timing = TimingTable();   // shown in step with the primary, not to the fixture
+        m_grid.insert({g.group, g.presetType}, g);
+    }
+    const QJsonArray masters = live["rateMasters"].toArray();
+    for (int i = 0; i < masters.size() && i < m_rateMasters.size(); ++i)
+        m_rateMasters[i] = RateMaster::fromJson(masters[i].toObject());
+    m_grandMaster = std::clamp(live["grandMaster"].toDouble(m_grandMaster), 0.0, 1.0);
+    m_blackout = live["blackout"].toBool(m_blackout);
+    m_lastGoSequence = live["lastGo"].toInt(m_lastGoSequence);
+    if (const QJsonObject n = live["note"].toObject(); quint64(n["stamp"].toDouble()) != m_lastNote.stamp && !n["text"].toString().isEmpty())
+        setLastNote({n["text"].toString(), n["sequence"].toInt(), n["sequenceName"].toString(), n["cue"].toString(),
+                     n["cueName"].toString(), quint64(n["stamp"].toDouble())});
+    notifyChanged(ExecutorsPart | EffectsPart);
 }
 
 // ===========================================================================
@@ -3606,7 +4497,7 @@ int Show::imageUses(int id) const
     return n;
 }
 
-bool Show::addImageToPlot(int plotId, int imageId)
+bool Show::addImageToPlot(int plotId, int imageId, const QPointF *at)
 {
     const PoolImage *img = image(imageId);
     if (plotId <= 0 || !img)
@@ -3622,6 +4513,8 @@ bool Show::addImageToPlot(int plotId, int imageId)
         it.color = QStringLiteral("#e6e9ee");
     const bool truss = img->builtin == QLatin1String("truss");
     it.rect = QRectF(b.isNull() ? 0.0 : b.left(), b.isNull() ? 0.0 : b.bottom() + 24.0, truss ? 192 : 64, truss ? 24 : 64);
+    if (at)
+        it.rect.moveCenter(*at);
     p.items << it;
     m_plots.insert(plotId, p);
     notifyChanged(PlotsPart);
@@ -3707,7 +4600,7 @@ bool Show::movePlot(int from, int to, bool copy)
     return true;
 }
 
-int Show::addFixturesToPlot(int id, const QVector<int> &fids)
+int Show::addFixturesToPlot(int id, const QVector<int> &fids, const QPointF *at)
 {
     if (id <= 0)
         return 0;
@@ -3719,13 +4612,22 @@ int Show::addFixturesToPlot(int id, const QVector<int> &fids)
     const double left = b.isNull() ? 0.0 : b.left();
     int n = 0;
     for (int fid : fids) {
-        if (!hasFixture(fid) || p.indexOfFixture(fid) >= 0)
+        if (!hasFixture(fid))
             continue;
+        if (const int there = p.indexOfFixture(fid); there >= 0) {
+            if (at) {   // already on it: moves to where it was put
+                p.items[there].rect.moveTopLeft(QPointF(at->x() - 24.0 + n * 60.0, at->y() - 24.0));
+                ++n;
+            }
+            continue;
+        }
         PlotItem it;
         it.kind = PlotItem::Fixture;
         it.fid = fid;
         it.round = isCellId(fid);   // subfixtures as dots
         it.rect = QRectF(left + (n % 12) * 60.0, top + (n / 12) * 72.0, 48, 48);
+        if (at)   // where it was tapped, the rest in a line to its right (in selection order)
+            it.rect = QRectF(at->x() - 24.0 + n * 60.0, at->y() - 24.0, 48, 48);
         p.items << it;
         ++n;
     }
@@ -3734,7 +4636,7 @@ int Show::addFixturesToPlot(int id, const QVector<int> &fids)
     return n;
 }
 
-bool Show::addObjectToPlot(int id, const QString &object)
+bool Show::addObjectToPlot(int id, const QString &object, const QPointF *at)
 {
     if (id <= 0 || object.isEmpty())
         return false;
@@ -3745,6 +4647,8 @@ bool Show::addObjectToPlot(int id, const QString &object)
     it.kind = PlotItem::Object;
     it.object = object;
     it.rect = QRectF(b.isNull() ? 0.0 : b.left(), b.isNull() ? 0.0 : b.bottom() + 24.0, 120, 56);
+    if (at)
+        it.rect.moveCenter(*at);
     p.items << it;
     m_plots.insert(id, p);
     notifyChanged(PlotsPart);

@@ -6,6 +6,7 @@
 #include "engine.h"
 #include "midi.h"
 #include "osc.h"
+#include "session.h"
 #include "show.h"
 #include "undo.h"
 
@@ -36,9 +37,11 @@ class AppContext : public QObject {
 public:
     explicit AppContext(QObject *parent = nullptr)
         : QObject(parent), show(new Show(this)), engine(new Engine(show, this)),
-          outputs(new OutputManager(this)), midi(new MidiManager(show, this)), osc(new OscManager(show, this)), undo(new UndoManager(show, this)), commands(show)
+          outputs(new OutputManager(this)), midi(new MidiManager(show, this)), osc(new OscManager(show, this)), undo(new UndoManager(show, this)),
+          session(new Session(show, engine, this)), commands(show)
     {
         engine->setOutputs(outputs);
+        connect(session, &Session::message, this, &AppContext::status);
         // OSC: command lines and keys go through the command line like typed ones; what it shows
         // goes back out as feedback.
         connect(osc, &OscManager::commandRequested, this, [this](const QString &cmd, bool) { run(cmd); });
@@ -70,12 +73,19 @@ public:
         });
     }
 
+    ~AppContext() override
+    {
+        delete session;   // before the show and engine it works on (children go in the order they came)
+        session = nullptr;
+    }
+
     Show *show;
     Engine *engine;
     OutputManager *outputs;
     MidiManager *midi;
     OscManager *osc;
     UndoManager *undo;
+    Session *session;   // device mode: primary, backup, client or monitor (Setup → Session)
     CommandLine commands;
 
     // ---- Command history (this session) ----
