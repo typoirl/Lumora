@@ -67,8 +67,11 @@ private:
     };
 
     QWidget *buildTopBar();
-    QMenu *buildWindowMenu(QWidget *parent);
     void syncViews(bool reloadAll = false);   // follow the show's stored views
+    // Square grid cells: rows are fixed, the columns follow the width, and the rail takes up
+    // what's left over (a few pixels wider or narrower).
+    void fitGrid();
+    bool m_fitQueued = false;
     View *viewById(int id);
     void recallView(int id);                  // press a view button (or "View n")
     void storeView(int id);                   // the windows on this screen into view n
@@ -103,6 +106,7 @@ private:
     QSlider *m_gm = nullptr;
     QToolButton *m_store = nullptr;
     QToolButton *m_learn = nullptr;
+    QToolButton *m_showButton = nullptr;
     QToolButton *m_highlight = nullptr;
     QToolButton *m_blackout = nullptr;
     QToolButton *m_keys = nullptr;
@@ -126,7 +130,7 @@ private:
 };
 
 // Builds a small show (pars, spots, groups, presets, sequences with blueprints)
-// so the console does something useful on first launch.
+// so Lumora does something useful on first launch.
 void buildDemoShow(AppContext *ctx);
 // The starter views (Program, Sequences, Effects, Playback) new shows begin with.
 QList<StoredView> standardViews();

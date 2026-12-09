@@ -254,7 +254,7 @@ SpreadsPanel::SpreadsPanel(AppContext *ctx, QWidget *parent) : PoolPanel(tr("Spr
     connect(tiles(), &PoolTiles::tileMenu, this, [this, show](int id, bool occupied, const QPoint &pos) {
         auto *ed = new QuickEditor(tr("Spread %1").arg(id), this);
         if (!occupied) {
-            ed->addAction(tr("Store the active spread here"), [this, id]() { m_ctx->run(QStringLiteral("Store Spread %1").arg(id)); });
+            ed->addAction(tr("Store active spread here"), [this, id]() { m_ctx->run(QStringLiteral("Store Spread %1").arg(id)); });
             ed->popup(pos);
             return;
         }
@@ -274,8 +274,8 @@ SpreadsPanel::SpreadsPanel(AppContext *ctx, QWidget *parent) : PoolPanel(tr("Spr
             }
         });
         ed->addSection(QString());
-        ed->addAction(tr("Put on the selection"), [this, id]() { m_ctx->run(QStringLiteral("Spread %1").arg(id)); });
-        ed->addAction(tr("Update with the active spread"), [this, id]() { m_ctx->run(QStringLiteral("Store Spread %1").arg(id)); });
+        ed->addAction(tr("Put on selection"), [this, id]() { m_ctx->run(QStringLiteral("Spread %1").arg(id)); });
+        ed->addAction(tr("Update with active spread"), [this, id]() { m_ctx->run(QStringLiteral("Store Spread %1").arg(id)); });
         ed->addAction(tr("Delete"), [this, id]() { m_ctx->run(QStringLiteral("Delete Spread %1").arg(id)); }, QIcon(), true);
         ed->popup(pos);
     });
@@ -353,7 +353,7 @@ void ExecutorPagesPanel::refresh()
         it.label = name.isEmpty() ? tr("Page %1").arg(p) : name;
         it.tooltip = countOf(used, tr("executor"), tr("executors"));
         it.active = p == show->currentPage();
-        it.tag = it.active ? theme::live : QColor();
+        it.tag = it.active ? theme::active : QColor();
         items << it;
     }
     tiles()->setItems(items);
@@ -544,12 +544,12 @@ void RateMasterStrip::paintEvent(QPaintEvent *)
     const QRect track = trackRect();
     const double level = m->faderPosition();
     p.setPen(QPen(theme::line, 1));
-    p.setBrush(QColor(0x10, 0x13, 0x18));
+    p.setBrush(QColor(0x13, 0x14, 0x15));
     p.drawRoundedRect(QRectF(track).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
     const double fillH = (track.height() - 4) * level;
     const QRectF fill(track.left() + 2, track.bottom() - 2 - fillH, track.width() - 4, fillH);
     p.setPen(Qt::NoPen);
-    p.setBrush(m->color.isEmpty() ? QColor(0x2c, 0x33, 0x3e) : theme::mix(QColor(0x2c, 0x33, 0x3e), QColor(m->color), 0.28));
+    p.setBrush(m->color.isEmpty() ? QColor(0x33, 0x34, 0x37) : theme::mix(QColor(0x33, 0x34, 0x37), QColor(m->color), 0.28));
     p.drawRoundedRect(fill, 4, 4);
     if (live) {
         QLinearGradient g(fill.bottomLeft(), fill.topLeft());
@@ -704,7 +704,7 @@ ViewsPanel::ViewsPanel(AppContext *ctx, QWidget *parent) : PoolPanel(tr("Views")
             });
             ed->addSection(QString());
         }
-        ed->addAction(occupied ? tr("Store the windows on screen here") : tr("Store the windows on screen here (new view)"),
+        ed->addAction(occupied ? tr("Store windows on screen here") : tr("Store windows on screen here (new view)"),
                       [this, id, occupied]() {
                           m_ctx->run(occupied ? QStringLiteral("Store View %1").arg(id)
                                               : QStringLiteral("Store View %1 \"%2\"").arg(id).arg(tr("View %1").arg(id)));
@@ -809,7 +809,7 @@ PresetsPanel::PresetsPanel(AppContext *ctx, QWidget *parent) : PoolPanel(tr("Pre
             }
         });
         // Layers: Selective overrides Global overrides Universal.
-        ed->addSection(tr("Update with the programmer"));
+        ed->addSection(tr("Update with programmer"));
         const Preset *cur = show->preset(type, id);
         for (PresetScope layer : {PresetScope::Universal, PresetScope::Type, PresetScope::Fixture}) {
             const QString tip = layer == PresetScope::Universal ? tr("any fixture")
@@ -821,7 +821,7 @@ PresetsPanel::PresetsPanel(AppContext *ctx, QWidget *parent) : PoolPanel(tr("Pre
         }
         ed->addSection(QString());
         const bool isLowlight = show->lowlightPreset() == PresetRef{type, id};
-        ed->addAction(isLowlight ? tr("✓  Lowlight look (tap for the default)") : tr("Use as lowlight"), [this, type, id, isLowlight]() {
+        ed->addAction(isLowlight ? tr("✓  Lowlight look (tap for default)") : tr("Use as lowlight"), [this, type, id, isLowlight]() {
             m_ctx->run(isLowlight ? QStringLiteral("Lowlight Default") : QStringLiteral("Lowlight Preset %1.%2").arg(type).arg(id));
         });
         ed->addAction(tr("Delete"), [show, type, id]() { show->deletePreset(type, id); }, QIcon(), true);
@@ -950,11 +950,18 @@ const QList<PanelType> &panelTypes()
 // ===========================================================================
 
 namespace {
-constexpr int kGap = 2;        // pixels between windows
+constexpr int kGap = 0;        // windows side by side touch: no gap between them
 constexpr int kGrip = 8;       // edge band that resizes
 constexpr int kCorner = 16;    // corner zone that resizes both ways
 constexpr int kHeader = 26;
 } // namespace
+
+// Tabs at their full width: when a window has more than fit, they go in groups, one group shown.
+class PagedTabBar : public QTabBar {
+public:
+    using QTabBar::QTabBar;
+    int naturalWidth(int i) const { return tabSizeHint(i).width(); }
+};
 
 class PanelFrame : public QFrame {
     enum class Op { None, Move, Resize };
@@ -977,27 +984,39 @@ public:
         auto *h = new QHBoxLayout(m_header);
         h->setContentsMargins(4, 0, 4, 0);
         h->setSpacing(2);
-        m_tabs = new QTabBar(m_header);
+        m_tabs = new PagedTabBar(m_header);
         m_tabs->setDocumentMode(true);
         m_tabs->setMovable(true);
         m_tabs->setTabsClosable(false);   // our own × buttons, see addTab
         m_tabs->setExpanding(false);
         m_tabs->setDrawBase(false);
-        m_tabs->setElideMode(Qt::ElideRight);
-        // Never scroll: a narrow window squeezes its tabs (eliding their titles) instead of
-        // sliding them out of sight behind scroll arrows, where they looked gone.
+        // Tabs keep their whole titles. When they don't all fit, they go in groups: the arrows at
+        // the right end step through them (see updatePaging).
+        m_tabs->setElideMode(Qt::ElideNone);
         m_tabs->setUsesScrollButtons(false);
         m_tabs->setCursor(Qt::ArrowCursor);
         m_tabs->installEventFilter(this);
         m_tabs->setToolTip(QObject::tr("Drag a tab onto another window to stack it, or onto empty space to give it its own window"));
         h->addWidget(m_tabs, 0, Qt::AlignBottom);
-        h->addStretch(1);
+        // + sits where the next tab would go.
         m_add = new QToolButton(m_header);
         m_add->setText(QStringLiteral("+"));
         m_add->setObjectName("frameAdd");
         m_add->setCursor(Qt::ArrowCursor);
         m_add->setToolTip(QObject::tr("Add a tab to this window"));
         h->addWidget(m_add);
+        h->addStretch(1);
+        for (int dir : {-1, 1}) {
+            auto *b = new QToolButton(m_header);
+            b->setObjectName("framePage");
+            b->setText(dir < 0 ? QStringLiteral("\u2039") : QStringLiteral("\u203a"));
+            b->setCursor(Qt::ArrowCursor);
+            b->setToolTip(dir < 0 ? QObject::tr("The tabs before these") : QObject::tr("More tabs"));
+            b->setEnabled(false);
+            h->addWidget(b);
+            (dir < 0 ? m_prev : m_next) = b;
+            QObject::connect(b, &QToolButton::clicked, m_tabs, [this, dir]() { stepPage(dir); });
+        }
         v->addWidget(m_header);
 
         m_stack = new QStackedWidget(this);
@@ -1008,6 +1027,7 @@ public:
         QObject::connect(m_tabs, &QTabBar::currentChanged, m_stack, [this](int i) {
             if (i >= 0 && i < m_stack->count())
                 m_stack->setCurrentIndex(i);
+            schedulePaging();
             m_ws->frameEdited(this);
         });
         QObject::connect(m_tabs, &QTabBar::tabMoved, m_stack, [this](int from, int to) {
@@ -1015,6 +1035,7 @@ public:
             m_stack->removeWidget(w);
             m_stack->insertWidget(to, w);
             m_stack->setCurrentIndex(m_tabs->currentIndex());
+            schedulePaging();
             m_ws->frameEdited(this);
         });
         QObject::connect(m_tabs, &QTabBar::tabCloseRequested, m_stack, [this](int i) {
@@ -1072,7 +1093,70 @@ public:
             const int at = m_stack->indexOf(panel);
             if (at >= 0)
                 m_tabs->setTabText(at, tabText(panel, title));
+            schedulePaging();
         });
+        schedulePaging();
+    }
+    // The groups of tabs that fit side by side, as the index each starts at.
+    QVector<int> pageStarts() const
+    {
+        const auto *h = static_cast<QHBoxLayout *>(m_header->layout());
+        const QMargins mg = h->contentsMargins();
+        const int avail = m_header->width() - mg.left() - mg.right() - m_add->sizeHint().width() - m_prev->sizeHint().width()
+                          - m_next->sizeHint().width() - 4 * h->spacing() - 6;
+        QVector<int> starts;
+        for (int i = 0; i < m_tabs->count();) {
+            starts << i;
+            int w = 0, j = i;
+            while (j < m_tabs->count() && (j == i || w + m_tabs->naturalWidth(j) <= avail))
+                w += m_tabs->naturalWidth(j++);
+            i = j;
+        }
+        return starts;
+    }
+    int pageOf(const QVector<int> &starts, int tab) const
+    {
+        int p = 0;
+        while (p + 1 < starts.size() && starts[p + 1] <= tab)
+            ++p;
+        return p;
+    }
+    void schedulePaging()
+    {
+        if (m_pagingQueued)
+            return;
+        m_pagingQueued = true;
+        QTimer::singleShot(0, m_tabs, [this]() {
+            m_pagingQueued = false;
+            updatePaging();
+        });
+    }
+    // Shows the group the current tab is in; the arrows light when there's a group to go to.
+    void updatePaging()
+    {
+        const QVector<int> starts = pageStarts();
+        const int page = pageOf(starts, std::max(0, m_tabs->currentIndex()));
+        const int from = starts.value(page, 0), to = page + 1 < starts.size() ? starts[page + 1] : m_tabs->count();
+        int shown = 0;
+        for (int i = 0; i < m_tabs->count(); ++i) {
+            if (m_tabs->isTabVisible(i) != (i >= from && i < to))
+                m_tabs->setTabVisible(i, i >= from && i < to);
+            if (i >= from && i < to)
+                shown += m_tabs->naturalWidth(i);
+        }
+        m_tabs->setMaximumWidth(shown + 2);   // + right after the last tab shown
+        m_prev->setEnabled(page > 0);
+        m_next->setEnabled(page + 1 < starts.size());
+    }
+    // The arrows: the next or previous group, at its first tab.
+    void stepPage(int dir)
+    {
+        const QVector<int> starts = pageStarts();
+        const int page = pageOf(starts, std::max(0, m_tabs->currentIndex())) + dir;
+        if (page >= 0 && page < starts.size()) {
+            m_tabs->setTabVisible(starts[page], true);
+            m_tabs->setCurrentIndex(starts[page]);
+        }
     }
     QWidget *takeTab(int i)
     {
@@ -1083,6 +1167,7 @@ public:
         m_tabs->removeTab(i);
         if (m_tabs->currentIndex() >= 0)
             m_stack->setCurrentIndex(m_tabs->currentIndex());
+        schedulePaging();
         return w;
     }
     int count() const { return m_stack->count(); }
@@ -1101,7 +1186,9 @@ public:
         style()->polish(this);
     }
 
-    QRect cells;
+    QRect cells;      // where it is on the grid now
+    QRect home;       // where it was put, on the grid it was put on (homeGrid): the grid now is
+    QSize homeGrid;   // worked out from these, so resizing the window never drifts it
 
     // Resize handles: invisible strips on the edges and squares on the corners, above the content.
     // Edges: bit 1 left, 2 right, 4 top, 8 bottom.
@@ -1192,6 +1279,8 @@ protected:
 
     bool eventFilter(QObject *obj, QEvent *ev) override
     {
+        if (obj == m_header && ev->type() == QEvent::Resize)
+            schedulePaging();
         if (obj == m_header) {
             auto *me = dynamic_cast<QMouseEvent *>(ev);
             switch (ev->type()) {
@@ -1313,7 +1402,7 @@ private:
     {
         const QPoint cell = m_ws->cellAt(m_ws->mapFromGlobal(global));
         QRect r(cell - m_grabCell, cells.size());
-        r.moveLeft(std::clamp(r.left(), 0, Workspace::kCols - r.width()));
+        r.moveLeft(std::clamp(r.left(), 0, m_ws->cols() - r.width()));
         r.moveTop(std::clamp(r.top(), 0, m_ws->rows() - r.height()));
         tryCells(r);
     }
@@ -1321,15 +1410,16 @@ private:
     {
         const QPoint pos = m_ws->mapFromGlobal(global);
         // Snap to the nearest grid line rather than the cell under the pointer.
-        const double cw = double(m_ws->width()) / Workspace::kCols, ch = double(m_ws->height()) / m_ws->rows();
-        const int gx = std::clamp(int(std::lround(pos.x() / cw)), 0, Workspace::kCols);
+        const double cw = double(m_ws->width()) / m_ws->cols(), ch = double(m_ws->height()) / m_ws->rows();
+        const int gx = std::clamp(int(std::lround(pos.x() / cw)), 0, m_ws->cols());
         const int gy = std::clamp(int(std::lround(pos.y() / ch)), 0, m_ws->rows());
         int l = m_startCells.left(), t = m_startCells.top();
         int r = m_startCells.right() + 1, b = m_startCells.bottom() + 1;
-        if (m_edges & 1) l = std::min(gx, r - 1);
-        if (m_edges & 2) r = std::max(gx, l + 1);
-        if (m_edges & 4) t = std::min(gy, b - 1);
-        if (m_edges & 8) b = std::max(gy, t + 1);
+        if (m_edges & 1) l = std::min(gx, r - 2);
+        if (m_edges & 2) r = std::max(gx, l + 2);
+        if (m_edges & 4) t = std::min(gy, b - 2);
+        if (m_edges & 8) b = std::max(gy, t + 2);
+        snapToTiles(l, t, r, b);
         const QRect want(l, t, r - l, b - t);
         if (tryCells(want))
             return;
@@ -1344,6 +1434,27 @@ private:
             if (m_ws->isFree(v, this)) partial = v;
         }
         tryCells(partial);
+    }
+    // A pool in front: the edges being dragged go to the grid line that leaves room for whole
+    // square tiles (the tiles stretch the last few pixels).
+    void snapToTiles(int &l, int &t, int &r, int &b)
+    {
+        QWidget *front = m_stack->currentWidget();
+        auto *tiles = front ? front->findChild<PoolTiles *>() : nullptr;
+        if (!tiles || !tiles->isVisible())
+            return;
+        const int dw = width() - tiles->width(), dh = height() - tiles->height();   // header, bars, margins
+        const QRect px = m_ws->pixelRect(QRect(l, t, r - l, b - t));
+        const QSize want = tiles->snapSize(QSize(px.width() - dw, px.height() - dh)) + QSize(dw, dh);
+        const double cw = double(m_ws->width()) / m_ws->cols(), ch = double(m_ws->height()) / m_ws->rows();
+        if (m_edges & 2)
+            r = std::clamp(int(std::lround((px.left() + want.width()) / cw)), l + 2, m_ws->cols());
+        else if (m_edges & 1)
+            l = std::clamp(int(std::lround((px.right() + 1 - want.width()) / cw)), 0, r - 2);
+        if (m_edges & 8)
+            b = std::clamp(int(std::lround((px.top() + want.height()) / ch)), t + 2, m_ws->rows());
+        else if (m_edges & 4)
+            t = std::clamp(int(std::lround((px.bottom() + 1 - want.height()) / ch)), 0, b - 2);
     }
     bool tryCells(const QRect &r)
     {
@@ -1368,7 +1479,9 @@ private:
     Workspace *m_ws = nullptr;
     QList<Grip *> m_grips;
     QWidget *m_header = nullptr;
-    QTabBar *m_tabs = nullptr;
+    PagedTabBar *m_tabs = nullptr;
+    QToolButton *m_prev = nullptr, *m_next = nullptr;
+    bool m_pagingQueued = false;
     QToolButton *m_add = nullptr;
     QStackedWidget *m_stack = nullptr;
     Op m_op = Op::None;
@@ -1388,16 +1501,17 @@ private:
 Workspace::Workspace(AppContext *ctx, QWidget *parent)
     : QWidget(parent), m_ctx(ctx)
 {
+
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
-    m_empty = new QLabel(tr("This view is empty.\nDouble-click anywhere, or use + in the top bar, to put a window here."), this);
+    m_empty = new QLabel(tr("This view is empty.\nDouble-click anywhere to put a window here."), this);
     m_empty->setAlignment(Qt::AlignCenter);
     m_empty->setProperty("role", "muted");
     m_empty->setWordWrap(true);
     m_empty->setAttribute(Qt::WA_TransparentForMouseEvents);
     setStyleSheet(QStringLiteral(
-        "QFrame#panelFrame { background: %5; border: 1px solid %2; border-radius: 8px; }"
+        "QFrame#panelFrame { background: %5; border: 1px solid %2; border-radius: 0px; }"
         "QFrame#panelFrame[drop=\"true\"] { border: 2px solid %7; }"
-        "QWidget#frameHeader { background: %4; border-top-left-radius: 8px; border-top-right-radius: 8px;"
+        "QWidget#frameHeader { background: %4; border-radius: 0px;"
         " border-bottom: 1px solid %2; }"
         "QWidget#frameHeader QTabBar::tab { background: transparent; color: %6; padding: 5px 10px 5px 12px; border: none;"
         " border-top-left-radius: 6px; border-top-right-radius: 6px; margin-right: 2px; min-width: 40px; }"
@@ -1405,16 +1519,19 @@ Workspace::Workspace(AppContext *ctx, QWidget *parent)
         "QWidget#frameHeader QTabBar::tab:hover:!selected { color: %3; }"
         "QToolButton#frameAdd { background: transparent; border: none; color: %6; font-size: 16px; padding: 0 6px; }"
         "QToolButton#frameAdd:hover { color: %3; }"
+        "QToolButton#framePage { background: transparent; border: none; color: %3; font-size: 16px; font-weight: 600; padding: 0 5px; }"
+        "QToolButton#framePage:hover { background: %1; border-radius: 3px; }"
+        "QToolButton#framePage:disabled { color: %2; }"
         "QToolButton#tabClose { background: transparent; border: none; color: %6; font-size: 14px; padding: 0; }"
         "QToolButton#tabClose:hover { background: %1; color: %3; border-radius: 3px; }")
                       .arg(theme::bg.name(), theme::line.name(), theme::text.name(), theme::raised.name(),
-                           theme::panel.name(), theme::muted.name(), theme::live.name()));
+                           theme::panel.name(), theme::muted.name(), theme::active.name()));
     updateEmptyState();
 }
 
 QRect Workspace::pixelRect(const QRect &c) const
 {
-    const double cw = double(width()) / kCols, ch = double(height()) / m_rows;
+    const double cw = double(width()) / m_cols, ch = double(height()) / m_rows;
     const int l = int(std::lround(c.left() * cw)), t = int(std::lround(c.top() * ch));
     const int r = int(std::lround((c.right() + 1) * cw)), b = int(std::lround((c.bottom() + 1) * ch));
     return QRect(QPoint(l + kGap / 2, t + kGap / 2), QPoint(r - kGap / 2 - 1, b - kGap / 2 - 1));
@@ -1422,13 +1539,13 @@ QRect Workspace::pixelRect(const QRect &c) const
 
 QPoint Workspace::cellAt(const QPoint &pos) const
 {
-    const double cw = double(std::max(1, width())) / kCols, ch = double(std::max(1, height())) / m_rows;
-    return {std::clamp(int(pos.x() / cw), 0, kCols - 1), std::clamp(int(pos.y() / ch), 0, m_rows - 1)};
+    const double cw = double(std::max(1, width())) / m_cols, ch = double(std::max(1, height())) / m_rows;
+    return {std::clamp(int(pos.x() / cw), 0, m_cols - 1), std::clamp(int(pos.y() / ch), 0, m_rows - 1)};
 }
 
 bool Workspace::isFree(const QRect &c, const PanelFrame *ignore) const
 {
-    if (c.left() < 0 || c.top() < 0 || c.right() >= kCols || c.bottom() >= m_rows || c.isEmpty())
+    if (c.left() < 0 || c.top() < 0 || c.right() >= m_cols || c.bottom() >= m_rows || c.isEmpty())
         return false;
     for (const PanelFrame *f : m_frames)
         if (f != ignore && f->cells.intersects(c))
@@ -1458,8 +1575,8 @@ QRect Workspace::largestFree() const
 {
     QRect best;
     for (int y = 0; y < m_rows; ++y)
-        for (int x = 0; x < kCols; ++x) {
-            const QRect r = growFrom({x, y}, kCols, m_rows);
+        for (int x = 0; x < m_cols; ++x) {
+            const QRect r = growFrom({x, y}, m_cols, m_rows);
             if (r.width() * r.height() > best.width() * best.height())
                 best = r;
         }
@@ -1477,6 +1594,8 @@ PanelFrame *Workspace::frameAt(const QPoint &pos) const
 PanelFrame *Workspace::createFrame(const QRect &cells)
 {
     auto *f = new PanelFrame(this, cells);
+    f->home = cells;
+    f->homeGrid = QSize(m_cols, m_rows);
     m_frames << f;
     f->setGeometry(pixelRect(cells));
     f->show();
@@ -1554,7 +1673,7 @@ QWidget *Workspace::addPanel(const QString &typeId, const QRect &want)
     }
     if (!cells.isValid()) {
         const QRect free = largestFree();
-        if (free.width() >= 4 && free.height() >= 3)
+        if (free.width() >= 8 && free.height() >= 6)
             cells = free;
     }
     if (cells.isValid()) {
@@ -1566,7 +1685,7 @@ QWidget *Workspace::addPanel(const QString &typeId, const QRect &want)
             if (!biggest || f->cells.width() * f->cells.height() > biggest->cells.width() * biggest->cells.height())
                 biggest = f;
         if (!biggest)
-            biggest = createFrame(QRect(0, 0, kCols, m_rows));
+            biggest = createFrame(QRect(0, 0, m_cols, m_rows));
         biggest->addTab(panel, panel->windowTitle());
     }
     updateEmptyState();
@@ -1623,7 +1742,7 @@ void Workspace::tabDragMove(const QPoint &globalPos)
     for (PanelFrame *f : m_frames)
         f->setDropTarget(f == over);
     m_dropFrame = over;
-    m_dropPreview = (!over && rect().contains(pos)) ? growFrom(cellAt(pos), 8, 6) : QRect();
+    m_dropPreview = (!over && rect().contains(pos)) ? growFrom(cellAt(pos), 16, 12) : QRect();
     m_guides = true;
     update();
 }
@@ -1683,8 +1802,8 @@ void Workspace::showAddMenu(const QPoint &globalPos, PanelFrame *into, const QPo
                 emit panelsChanged();
             } else {
                 // Some windows want more room to start with than the usual 8 × 6 cells.
-                static const QHash<QString, QSize> sizes = {{"playbackcontrols", QSize(14, 5)}, {"playbackgrid", QSize(16, 6)}};
-                const QSize want = sizes.value(id, QSize(8, 6));
+                static const QHash<QString, QSize> sizes = {{"playbackcontrols", QSize(28, 10)}, {"playbackgrid", QSize(32, 12)}};
+                const QSize want = sizes.value(id, QSize(16, 12));
                 addPanel(id, cell.x() >= 0 ? growFrom(cell, want.width(), want.height()) : QRect());
             }
         });
@@ -1707,25 +1826,30 @@ void Workspace::mousePressEvent(QMouseEvent *ev)
 void Workspace::paintEvent(QPaintEvent *ev)
 {
     QPainter p(this);
+    p.fillRect(ev->rect(), Qt::black);   // behind the windows: black, the dots as they were
     p.setRenderHint(QPainter::Antialiasing);
     // Grid dots where windows can snap: only those in the part being repainted (a window
     // repainting repaints the workspace behind it).
-    const double cw = double(width()) / kCols, ch = double(height()) / m_rows;
+    const double cw = double(width()) / m_cols, ch = double(height()) / m_rows;
     const QRect area = ev->rect().adjusted(-2, -2, 2, 2);
-    const int x0 = std::max(0, int(std::floor(area.left() / cw))), x1 = std::min(kCols, int(std::ceil(area.right() / cw)));
+    const int x0 = std::max(0, int(std::floor(area.left() / cw))), x1 = std::min(m_cols, int(std::ceil(area.right() / cw)));
     const int y0 = std::max(0, int(std::floor(area.top() / ch))), y1 = std::min(m_rows, int(std::ceil(area.bottom() / ch)));
     p.setPen(Qt::NoPen);
-    p.setBrush(m_guides ? theme::faint : theme::line);
+    // Every other row and column grayed out: the even lines stand out, the ones between are fainter.
+    const QColor dot = m_guides ? theme::faint : theme::line;
+    const QColor between = theme::mix(dot, Qt::black, 0.55);
     for (int y = y0; y <= y1; ++y)
         for (int x = x0; x <= x1; ++x)
-            if (area.contains(QPoint(int(x * cw), int(y * ch))))
+            if (area.contains(QPoint(int(x * cw), int(y * ch)))) {
+                p.setBrush(x % 2 || y % 2 ? between : dot);
                 p.drawEllipse(QPointF(x * cw, y * ch), 1.4, 1.4);
+            }
     if (m_dropPreview.isValid()) {
-        QColor fill = theme::live;
+        QColor fill = theme::active;
         fill.setAlpha(40);
         p.setBrush(fill);
-        p.setPen(QPen(theme::live, 2, Qt::DashLine));
-        p.drawRoundedRect(QRectF(pixelRect(m_dropPreview)), 8, 8);
+        p.setPen(QPen(theme::active, 2, Qt::DashLine));
+        p.drawRect(QRectF(pixelRect(m_dropPreview)).adjusted(1, 1, -1, -1));
     }
 }
 
@@ -1759,8 +1883,65 @@ void Workspace::clearFrames()
 
 void Workspace::notifyEdited()
 {
-    if (!m_restoring)
-        emit layoutEdited();
+    if (m_restoring)
+        return;
+    // A window moved, resized, came or went: every window is now where it is, on the grid as it
+    // is. (Only a tab or a window's own state changed: they stay where they were put.)
+    bool moved = false;
+    for (const PanelFrame *f : m_frames)
+        moved = moved || f->cells != mapCells(f->home, f->homeGrid) || f->homeGrid != m_frames.first()->homeGrid;
+    if (moved)
+        for (PanelFrame *f : m_frames) {
+            f->home = f->cells;
+            f->homeGrid = QSize(m_cols, m_rows);
+        }
+    emit layoutEdited();
+}
+
+// Layouts from before a.7.2.4c were on a fixed 24-column grid, 16 rows (20 without the encoder bar).
+QJsonArray Workspace::withGrid(const QJsonArray &frames)
+{
+    int bottom = 0;
+    for (const QJsonValue &v : frames)
+        bottom = std::max(bottom, v["y"].toInt() + v["h"].toInt(1));
+    const int legacyRows = bottom > 16 ? 20 : 16;
+    QJsonArray out;
+    for (const QJsonValue &v : frames) {
+        QJsonObject o = v.toObject();
+        if (!o.contains("cols")) {
+            o["cols"] = 24;
+            o["rows"] = legacyRows;
+        }
+        out.append(o);
+    }
+    return out;
+}
+
+// A rect on one grid, on this one: each edge goes to the nearest line in the same proportion, so
+// windows that touched still touch.
+QRect Workspace::mapCells(const QRect &r, const QSize &grid) const
+{
+    auto edge = [](int e, int from, int to) { return int(std::lround(double(e) * to / std::max(1, from))); };
+    int l = std::clamp(edge(r.left(), grid.width(), m_cols), 0, m_cols - 1);
+    int t = std::clamp(edge(r.top(), grid.height(), m_rows), 0, m_rows - 1);
+    int rr = std::clamp(edge(r.left() + r.width(), grid.width(), m_cols), l + 1, m_cols);
+    int b = std::clamp(edge(r.top() + r.height(), grid.height(), m_rows), t + 1, m_rows);
+    return QRect(l, t, rr - l, b - t);
+}
+
+void Workspace::setGrid(int cols, int rows)
+{
+    cols = std::max(4, cols);
+    rows = std::max(2, rows);
+    if (cols == m_cols && rows == m_rows)
+        return;
+    m_cols = cols;
+    m_rows = rows;
+    for (PanelFrame *f : m_frames)
+        f->cells = mapCells(f->home, f->homeGrid);
+    m_dropPreview = QRect();
+    layoutFrames();
+    update();
 }
 
 QJsonArray Workspace::layout() const
@@ -1777,14 +1958,16 @@ QJsonArray Workspace::layout() const
             else
                 tabs.append(QJsonObject{{"type", type}, {"options", o}});
         }
-        frames.append(QJsonObject{{"x", f->cells.x()}, {"y", f->cells.y()}, {"w", f->cells.width()},
-                                  {"h", f->cells.height()}, {"tabs", tabs}, {"current", f->current()}});
+        frames.append(QJsonObject{{"x", f->home.x()}, {"y", f->home.y()}, {"w", f->home.width()}, {"h", f->home.height()},
+                                  {"cols", f->homeGrid.width()}, {"rows", f->homeGrid.height()}, {"tabs", tabs},
+                                  {"current", f->current()}});
     }
     return frames;
 }
 
-bool Workspace::sameLayout(const QJsonArray &a, const QJsonArray &b)
+bool Workspace::sameLayout(const QJsonArray &a0, const QJsonArray &b0)
 {
+    const QJsonArray a = withGrid(a0), b = withGrid(b0);
     if (a.size() != b.size())
         return false;
     for (int i = 0; i < a.size(); ++i) {
@@ -1799,12 +1982,7 @@ bool Workspace::sameLayout(const QJsonArray &a, const QJsonArray &b)
 
 void Workspace::setRows(int rows)
 {
-    rows = std::max(1, rows);
-    if (rows == m_rows)
-        return;
-    m_rows = rows;
-    layoutFrames();
-    update();
+    setGrid(m_cols, rows);
 }
 
 void Workspace::loadLayout(const QJsonArray &frames)
@@ -1812,22 +1990,23 @@ void Workspace::loadLayout(const QJsonArray &frames)
     const bool was = m_restoring;
     m_restoring = true;
     clearFrames();
-    for (const QJsonValue &v : frames) {
+    for (const QJsonValue &v : withGrid(frames)) {
         const QJsonObject o = v.toObject();
-        QRect cells(o["x"].toInt(), o["y"].toInt(), o["w"].toInt(1), o["h"].toInt(1));
-        // A view stored on a taller screen (no encoder bar) is pulled up to fit this one.
-        if (cells.bottom() >= m_rows) {
-            cells.setHeight(std::min(cells.height(), m_rows));
-            cells.moveTop(std::max(0, std::min(cells.top(), m_rows - cells.height())));
-        }
+        const QRect home(o["x"].toInt(), o["y"].toInt(), o["w"].toInt(1), o["h"].toInt(1));
+        const QSize grid(o["cols"].toInt(), o["rows"].toInt());
+        // Stored on another grid (a wider or narrower window, another screen): in proportion.
+        const QRect cells = mapCells(home, grid);
         if (!isFree(cells))
             continue;
         PanelFrame *f = nullptr;
         for (const QJsonValue &t : o["tabs"].toArray())
             if (QWidget *w = t.isObject() ? createPanel(t["type"].toString(), t["options"].toObject())
                                           : createPanel(t.toString())) {
-                if (!f)
+                if (!f) {
                     f = createFrame(cells);
+                    f->home = home;
+                    f->homeGrid = grid;
+                }
                 f->addTab(w, w->windowTitle(), false);
             }
         if (f)

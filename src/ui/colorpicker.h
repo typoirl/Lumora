@@ -171,7 +171,7 @@ private:
     QString m_gamutLabel;
 };
 
-// The color picker panel: Gels, Standard, Temperature and Gamut tabs, like a theatre console's.
+// The color picker panel: Gels, Standard, Temperature and Gamut tabs.
 class ColorPickerPanel : public QWidget, public PanelOptions {
     Q_OBJECT
 public:

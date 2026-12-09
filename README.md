@@ -7,7 +7,7 @@ A free, open source lighting console for Linux, macOS and Windows. Fixtures, gro
 
 ![Lumora's Program view: groups, color presets and the fixture sheet](docs/screenshot.png)
 
-Current version: **a.7.2.4** (alpha). Builds go on the [Releases](https://github.com/typoirl/Lumora/releases) page, and news is on [Discord](https://discord.gg/m2SY5fsR9p).
+Current version: **a.7.3.0** (alpha). Builds go on the [Releases](https://github.com/typoirl/Lumora/releases) page, and news is on [Discord](https://discord.gg/m2SY5fsR9p).
 
 ## User guide
 
@@ -20,7 +20,7 @@ Current version: **a.7.2.4** (alpha). Builds go on the [Releases](https://github
 - **Selection matrix**: lay the selection out in X and Y; spreads and effects run across it, down it or both.
 - **Effects**: layered waves, steps and shapes, laid out by spreads, stored in presets and cues, with ten BPM, ratio and rate masters.
 - **Cues and playback**: tracking cue lists built from blueprints (group + presets + spread), individual fade and delay times, cue triggers and macros, priorities, up to 99 executors per row with Go, GoBack, Off, Flash, Temp, Goto, Load and more; storing onto something that exists asks whether to overwrite, merge or remove; inhibit masters for groups; a playback notes window; a playback grid of groups and presets that plays with a tap, with its own fades, delays and spreads.
-- **Workspace**: views of windows on a grid, up to six screens, plots of the rig with live intensity and color, an image pool for symbols and ground plans, a playback monitor, and macros with a library of ready-made ones.
+- **Workspace**: views of windows on a square grid, pools of square tiles, up to six screens, plots of the rig with live intensity and color, an image pool for symbols and ground plans, a playback monitor, and macros with a library of ready-made ones.
 - **Control**: MIDI learn with pickup and motor/LED feedback; OSC over UDP or TCP.
 - **Network**: primary, backup, client and monitor stations on one show over the network, with automatic backup takeover, and logins with rights.
 - **Output**: Art-Net and sACN (up to 2048 universes), Enttec DMX USB Pro and Open DMX.

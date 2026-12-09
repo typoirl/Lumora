@@ -127,17 +127,12 @@ The Lumora window has six areas.
 
 From left to right:
 
-- **Show**: the show menu (new, open, save, views, the preset builder, Config, the user guide, quit).
+- **Show**: the show menu. On top **New show**, **Open…**, **Open recent**, **Save** and **Save as…**; below them **New demo show**; then the preset builder, Config, **Learn MIDI**, the user guide and quit. While Learn MIDI is on, the button reads **Show · Learning MIDI** in magenta.
 - **The show name**: the name of its file, so it changes when you **Save as…** under a new name. A dot after it means there are unsaved changes.
-- **Store**: arms Store. The next thing you tap (or type) is where something gets stored. See [Storing](#storing).
-- **Highlight**: makes the selected fixtures bright and open so you can see which lights they are.
-- **Clear**: clears the selection, then (pressed again) the programmer.
-- **Keypad**: floats the on-screen command keys over the window.
-- **Shortcuts**: turns keyboard shortcuts on and off (lit when on).
-- **Learn MIDI**: maps controls on a MIDI controller to on-screen faders and buttons. See [MIDI](#midi).
-- **+**: adds a window to the current view.
 - **GM**: the grand master, which scales all intensity. **BO** is blackout. Both pulse while they hold the output down.
-- **▣ 1**, at the far right: screens. Open more Lumora windows for other monitors; see [Screens](#screens).
+- **▣ 1**, at the far right: screens. Open more Lumora windows for other monitors; see [Screens](#screens). The numbers open over the top bar.
+
+**Store**, **Highlight** and **Clear** are on the keypad and the keyboard (**S**, **H**, **Esc**). **Keypad** and **Shortcuts** sit at the bottom right, by the logged-in user: **Keypad** floats the on-screen command keys over the window, **Shortcuts** turns the single-key shortcuts on and off. Something switched on (a button, a tab, a selected tile) shows in **blue**.
 
 ### The rail
 
@@ -223,16 +218,16 @@ The patch table on the left now lists your six fixtures with their IDs, types, m
 3. Type `At 75` and press **Enter**. The pars go to 75%. In the fixture sheet their Dimmer column reads 75 in coral: coral means *in the programmer*.
 4. Try the encoder: drag the **Dimmer** knob up or down, or scroll over it.
 
-You can also select by tapping rows in the fixture sheet. Selections **add up**: tapping another row (or typing another fixture) adds it to what's already selected. Press **Clear** (or **Esc**) to start a new selection.
+You can also select by tapping rows in the fixture sheet. Selections **add up**: tapping another row (or typing another fixture) adds it to what's already selected. Press **Esc** (or **Clear** on the keypad) to start a new selection.
 
 ### Step 5: Make a group
 
 A group is a saved selection, so you don't have to type the fixture numbers every time.
 
-1. With fixtures 1–4 selected, press **Store** in the top bar. The empty slots in the pools light up.
+1. With fixtures 1–4 selected, press **S** (or **Store** on the keypad: **Keypad**, bottom right). The empty slots in the pools light up.
 2. Tap slot 1 in the **Groups** pool. The group is stored.
 3. Right-click the new tile, type `Pars` in **Name** and press **Enter**.
-4. Press **Clear**, select the spots with `Fixture 11 Thru 12`, press **Store** and tap group slot 2. Name it `Spots`.
+4. Press **Esc**, select the spots with `Fixture 11 Thru 12`, press **S** and tap group slot 2. Name it `Spots`.
 
 Now tapping the **Pars** tile selects the four pars.
 
@@ -241,7 +236,7 @@ Now tapping the **Pars** tile selects the four pars.
 1. Tap the **Pars** group (clear first if anything else is selected).
 2. Make sure the Color tab of the presets pool is showing (tabs along its top: Dimmer, Position, Gobo, Color…).
 3. Tap the **Color** button in the encoder bar and set **Red** to 100, **Green** to 0, **Blue** to 0 and **White** to 0 (drag the knobs, or double-click one to type a value).
-4. Press **Store** and tap an empty slot in the Color presets pool. Right-click it and name it `My red`.
+4. Press **S** and tap an empty slot in the Color presets pool. Right-click it and name it `My red`.
 5. Set the encoders to blue (Red 0, Green 0, Blue 100) and store another preset, `My blue`.
 
 The new preset tiles show a color swatch. Tapping a preset tile applies it to the selected fixtures.
@@ -252,11 +247,11 @@ The new preset tiles show a color swatch. Tapping a preset tile applies it to th
 
 ### Step 7: Store your first cue
 
-1. Press **Clear** twice (once clears the selection, the second time empties the programmer).
+1. Press **Esc** twice (once clears the selection, the second time empties the programmer).
 2. Tap **Pars**, type `At 80` and press **Enter**, then tap **My blue**.
-3. Press **Store**. The executor tiles appear along the bottom (the encoder bar's place) because this view has no executors.
+3. Press **S**. The executor tiles appear along the bottom (the encoder bar's place) because this view has no executors.
 4. Tap executor **201**. Lumora makes a new sequence, stores cue 1 in it and assigns it to executor 201.
-5. Press **Clear** twice.
+5. Press **Esc** twice.
 
 ### Step 8: Store more cues
 
@@ -420,7 +415,7 @@ Every attribute has a *default*: where it rests when nothing is playing. Lumora 
 
 ![The fixture editor, editing a moving spot](images/fixture-editor.png)
 
-**Patch → Fixture editor…** builds a new fixture type, or edits the selected fixture's type (also on right-click of a fixture's type → **Edit this fixture type…**). Saving changes the type in this show, everywhere it's patched.
+**Patch → Fixture editor…** builds a new fixture type, or edits the selected fixture's type (also on right-click of a fixture's type → **Edit fixture type…**). Saving changes the type in this show, everywhere it's patched.
 
 ### Layout
 
@@ -572,10 +567,10 @@ Any MIDI controller (a fader box, a keyboard, a pad controller) can drive Lumora
 ### MIDI learn
 
 1. Plug in your controller. Lumora listens to every MIDI input by default.
-2. Turn on **Learn MIDI** in the top bar. Controls you can map get a dashed magenta outline. Learn MIDI works on the executor windows already on screen (open a Playback view, or add an Executors window), and nothing pops up over the encoders.
+2. Turn on **Show → Learn MIDI**. Controls you can map get a dashed magenta outline. Learn MIDI works on the executor windows already on screen (open a Playback view, or add an Executors window), and nothing pops up over the encoders.
 3. Tap a fader, button or knob on any executor. It turns solid magenta while it listens.
 4. Move a fader, turn a knob or press a key on your controller. It's mapped.
-5. Repeat for other controls, then turn Learn MIDI off.
+5. Repeat for other controls, then turn Learn MIDI off (**Show → Learn MIDI** again).
 
 You can also right-click an executor and choose **MIDI learn: fader** (or a button), or on the MIDI tab pick an action (such as **Grand Master**) and press **Learn**.
 
@@ -760,7 +755,7 @@ The order you select fixtures in matters: it's the order effects and spreads lay
 
 ### Highlight
 
-**Highlight** (top bar, or **H**) makes the selected fixtures bright and open so you can find them on stage, using each channel's highlight value (see [The fixture editor](#fixture-editor)). Turn it off when you're done; it doesn't change your values. Highlight follows **Next** and **Back**, so you can step through a group and see each light on its own.
+**Highlight** (**H**, or the keypad) makes the selected fixtures bright and open so you can find them on stage, using each channel's highlight value (see [The fixture editor](#fixture-editor)). Turn it off when you're done; it doesn't change your values. Highlight follows **Next** and **Back**, so you can step through a group and see each light on its own.
 
 ### Lowlight {#lowlight}
 
@@ -1202,7 +1197,7 @@ Storing a cue stores the running effects. Blueprint lines can carry effects on a
 
 ![Store armed: pool slots and executors light up red](images/store.png)
 
-**Store** is how anything gets kept. Press **Store** (or **S**), then tap where it goes:
+**Store** is how anything gets kept. Press **S** (or **Store** on the keypad), then tap where it goes:
 
 | Tap | Stores |
 | --- | --- |
@@ -1563,7 +1558,7 @@ Right-click either window's tab to set, like a pool's grid, **Executors wide** a
 The **image pool** holds the show's pictures: Lumora's own symbols (slots 1–15 in a new show: arrow, truss, stage, speaker, person, star, circle, square, triangle, door, camera, fog, moving wash, moving profile and a conventional profile) and anything you import. They're kept in the show file, so the show has them on any computer. Add the pool with **+ → Images**; the Plot view has it under the plots pool.
 
 - **Import**: tap an empty slot and pick one or more files (SVG, PNG, JPEG, BMP or GIF); they go into that slot and the free ones after it. Or press **Store** and tap a slot, or drop files from your file manager onto the window.
-- **Use**: right-click an image to put it on the plot that's showing, or make it that plot's background. From a plot, **Add ▾ → Image from the pool**. On the command line: `Assign Image 16 At Plot 1`.
+- **Use**: right-click an image to put it on the plot that's showing, or make it that plot's background. From a plot, **Add ▾ → Image from pool**. On the command line: `Assign Image 16 At Plot 1`.
 - **Change**: right-click to rename it (`Label Image 16 "Ground plan"`), **Replace with a file…** (everything using it changes), **Export…** it to a file, or delete it (`Delete Image 16`; plots that used it show it as missing).
 - **Move and copy**: `Move Image 16 At 30` (plots follow it to its new number), `Copy Image 16 At 31`.
 
@@ -1591,14 +1586,14 @@ Groups, presets, sequences, executors, effects, macros, views, spreads, rate mas
 - **Add ▾ → Pool object…** picks one from a list (tabs for each kind, and a search), or `Assign Group 3 At Plot 1` (or `Store Group 3 At Plot 1`), `Assign Preset 4.1 At Plot 1` (or `Color.1`), `Assign Sequence 2 At Plot 1`, `Assign Executor 1.201 At Plot 1`, and likewise Macro, Effect, View, Spread, RateMaster and Plot.
 - **Tap where it goes**: with `Assign Fixture 1 Thru 4` (or a group, preset, image, any pool object) on the command line, tap the plot: the first goes exactly where you tapped and the rest follow to its right, in selection order. A fixture already on the plot moves there. On the command line, `At Plot 1 X 120 Y 40` gives the place.
 - **Add ▾ → Text** writes a label.
-- **Add ▾ → Image from the pool** puts a picture from the [image pool](#images) on the plot: Lumora's symbols (arrow, truss, stage, speaker, person and so on) or anything imported. **Import a picture into the pool…** brings in a file and puts it on. On the command line: `Assign Image 16 At Plot 1`.
-- **Add ▾ → Background → Image from the pool…** puts a picture (an SVG ground plan, say) behind everything, and **Solid color…** colors the whole sheet. A plot has one background: adding another replaces it.
+- **Add ▾ → Image from pool** puts a picture from the [image pool](#images) on the plot: Lumora's symbols (arrow, truss, stage, speaker, person and so on) or anything imported. **Import picture into pool…** brings in a file and puts it on. On the command line: `Assign Image 16 At Plot 1`.
+- **Add ▾ → Background → Image from pool…** puts a picture (an SVG ground plan, say) behind everything, and **Solid color…** colors the whole sheet. A plot has one background: adding another replaces it.
 
 Pictures on a plot are the pool's images, by number: replace Image 16 in the pool and every plot showing it changes. Right-click a picture on the plot to swap it for another from the pool. A picture whose image was deleted from the pool shows as missing until you choose another.
 
 ### Editing
 
-Press **Edit** to arrange the plot. Drag things to move them (they snap to a grid), drag a box to pick several, Shift- or Ctrl-click to add to the pick, and drag the small square on a single picked item's corner to resize it. **Delete** removes the picked items. Right-click (or double-click) an item for its settings: a label, a fixture's shape (square or circle), a text's size and color, and a picture's tint (for one-color icons), and **Remove from the plot**. Everything you add sits in front of the background. Press **Edit** again to go back to using it.
+Press **Edit** to arrange the plot. Drag things to move them (they snap to a grid), drag a box to pick several, Shift- or Ctrl-click to add to the pick, and drag the small square on a single picked item's corner to resize it. **Delete** removes the picked items. Right-click (or double-click) an item for its settings: a label, a fixture's shape (square or circle), a text's size and color, and a picture's tint (for one-color icons), and **Remove from plot**. Everything you add sits in front of the background. Press **Edit** again to go back to using it.
 
 The truss icon stretches: drag it longer and it adds sections rather than stretching the ones it has, and make it taller than it is wide to stand it upright.
 
@@ -1608,7 +1603,7 @@ The truss icon stretches: drag it longer and it adds sections rather than stretc
 
 **Groups.** Pick several items, right-click one and choose **Group these**: from then on, picking any of them picks them all, so they move, arrange and are removed together. **Ungroup** splits them up again. To resize one of them, ungroup first.
 
-**Links.** Text, icons and pictures can stand in for a fixture or a pool object. Right-click one → **Link to a fixture or pool object…** and pick it from the list (below): tabs for fixtures, groups, presets, sequences, executors, effects, macros, masters, spreads, views and plots, and a search (type a name or number, Enter takes the first match). Tapping it then does exactly what tapping that fixture or tile does, and it gets a colored outline while the fixture is selected or the object is in use. **Unlink** makes it plain again. The demo's UPSTAGE label is linked to Group 2.
+**Links.** Text, icons and pictures can stand in for a fixture or a pool object. Right-click one → **Link to fixture or pool item** (under **Link**) and pick it from the list (below): tabs for fixtures, groups, presets, sequences, executors, effects, macros, masters, spreads, views and plots, and a search (type a name or number, Enter takes the first match). Tapping it then does exactly what tapping that fixture or tile does, and it gets a colored outline while the fixture is selected or the object is in use. **Unlink** makes it plain again. The demo's UPSTAGE label is linked to Group 2.
 
 A link can also be any command line (type it in **Or a command to run**): tapped, it runs. Two kinds also light up: a Goto (`Goto Cue 3 Sequence 12`, or `… Executor 5.216`) while that playback sits on that cue, and a preset copy (`Copy Preset 4.2 At 4.101 /o`) while the target holds what the source does. A picture can show **another picture while it's live** (right-click → **While live, show another picture…**): an outlined swatch that turns filled when its color is on. That makes a color grid: one row of pictures per group, each running `Goto Cue n Sequence s` on a sequence with a cue per color, filled where the color is on; and an effect's two colors chosen by copying color presets into the two presets it uses, the tile of the copied color lit.
 
@@ -1622,9 +1617,9 @@ Each plot window keeps its own zoom, position and lock, for each plot it shows, 
 
 ### Right-click and the top bar
 
-Right-click an empty part of the plot for **Edit**, **Add**, **Align** (in Edit), **Background**, **Zoom in**, **Zoom out**, **Fit**, **Lock zoom and position** and **Hide the top bar**. Hiding the top bar (Edit, Add, the zoom buttons) gives the plot the whole window; right-click again to **Show the top bar**. Both are kept with the view, and the window's tab right-click has them too.
+Right-click an empty part of the plot for **Edit**, **Add**, **Align** (in Edit), **Background**, **Zoom in**, **Zoom out**, **Fit**, **Lock zoom and position** and **Hide top bar**. Hiding the top bar (Edit, Add, the zoom buttons) gives the plot the whole window; right-click again to **Show top bar**. Both are kept with the view, and the window's tab right-click has them too.
 
-**Background** (on that menu and on the window's tab right-click) changes the background image or color, **Fit the image to the plot** sizes the image to what's on it, and **Remove the background** takes it away.
+**Background** (on that menu and on the window's tab right-click) changes the background image or color, **Fit image to plot** sizes the image to what's on it, and **Remove background** takes it away.
 
 ### The Plots pool and commands
 
@@ -1709,7 +1704,7 @@ The demo show has four: **Blue Washes** (foreground), **Washes, Tap for Next** (
 
 ![A Playback Grid: the demo's groups down the side, its colors across the top, three rows playing and two cells loaded](images/playback-grid.png)
 
-The **Playback Grid** plays groups at presets with a tap, without using an executor or a sequence. Add one with **+ → Playback Grid**. A new grid asks which **Groups** (a run, such as 1 thru 6) go down the side and which **Presets** (a run from one **Preset Pool**, such as Color.1 thru Color.14) go across the top, then **Make the Grid**. Right-click its tab to change them later; several grids (colors in one, positions in another) work side by side. The group labels are as wide as the longest group name.
+The **Playback Grid** plays groups at presets with a tap, without using an executor or a sequence. Add one with **+ → Playback Grid**. A new grid asks which **Groups** (a run, such as 1 thru 6) go down the side and which **Presets** (a run from one **Preset Pool**, such as Color.1 thru Color.14) go across the top, then **Make Grid**. Right-click its tab to change them later; several grids (colors in one, positions in another) work side by side. The group labels are as wide as the longest group name.
 
 - **Tap a cell**: that group plays that preset, as an LTP playback of its own; a dark disc with a cross marks it. Another cell in the same row takes over from it, crossfading in the fade times: values from where they are, and an effect into the new effect (the old one keeps running as it fades out), as one cue's effects cross into the next. What the row played that the new preset doesn't have tracks on under it, as in a cue list: a dimmer level going into a dimmer effect, a color into a color effect, a zoom into a zoom effect: the effect fades in from that level, not from what's underneath. Tap the marked cell again and it lets go, fading back to whatever is underneath.
 - **Tap a preset's heading** (the arrow tile): that preset on every group in the grid; tapped again once they all have it, they all let go. A grid of one group has no arrow tiles, just the preset names over its row.
@@ -1745,13 +1740,13 @@ A **view** is a saved layout of windows. The rail lists the show's views; tap on
 - **+ New view** makes an empty view. With Store on, it makes one from the windows on screen.
 - Right-click a view to recall, rename or delete it.
 - A view also remembers each window's own state: which preset pool tab shows, a pool's scroll position, the fixture sheet's columns and open fixtures, and so on.
-- **+ → Views** adds a Views pool window: tap a tile to show that view, or Store and tap a slot.
+- A **Views** window (double-click empty space) is a Views pool: tap a tile to show that view, or Store and tap a slot.
 
 On the command line: `View 2`, `Store View 5 "Busking"`, `Label View 2 "Name"`, `Move View 2 At 6`, `Copy View 2 At 7`, `Delete View 5`.
 
 ### Windows
 
-**+** in the top bar (or a double-click on empty space) adds a window to the current view:
+A double-click (or right-click) on empty space adds a window to the current view; **+** after a window's tabs adds a tab to that window:
 
 | Window | Shows |
 | --- | --- |
@@ -1791,13 +1786,13 @@ They're listed alphabetically, here and in the **+** menus.
 
 ### Arranging windows
 
-Windows sit on a grid, and never overlap. Drag a window's header to move it; drag an edge or corner to resize it. Every window is a stack of tabs: drag a tab onto another window to stack it there, or onto empty space to give it a window of its own. A window's tab says what it shows ("Dimmer presets", "Faders 201–210", "Sequence editor · Washes").
+Windows sit on a black grid of square cells, and never overlap; windows side by side touch, with no gap between them. The grid has a fixed number of rows (32 above the encoders, 40 on a screen without them) and as many columns as fit square; the rail on the left takes up the few pixels left over, so it's a little wider on some screens. Make the Lumora window wider or narrower and the windows keep their places in proportion. Drag a window's header to move it; drag an edge or corner to resize it (with a pool in front, it snaps to whole tiles, a row or column of tiles at a time). Every window is a stack of tabs: drag a tab onto another window to stack it there, or onto empty space to give it a window of its own. A window's tab says what it shows ("Dimmer presets", "Faders 201–210", "Sequence editor · Washes"), always in full. When a window has more tabs than fit, it shows them a group at a time: the arrows at the right end of its header (gray while everything fits) step to the next or previous group.
 
 ### Window options
 
 Right-click a window's tab for its options:
 
-- **Pools** (groups, presets, effects, spreads, views, sequences): **Grid** sets tiles wide × tall (0 × 0 fits as many as there's room for), the **tile size**, and **Lock position**. The top left of every pool has ▲, the slot in the top-left corner (type a number to jump there), and ▼. Scrolling moves a row at a time. A locked pool stays where it is and hides that whole bar (with the preset pool's type tabs), so the window is all tiles.
+- **Pools** (groups, presets, effects, spreads, views, sequences): tiles are always square. **Grid** sets tiles wide × tall (0 × 0 fits as many as there's room for, stretched a little to fill the width), the **tile size**, and **Lock position**. The top left of every pool has ▲, the slot in the top-left corner (type a number to jump there), and ▼. Scrolling moves a row at a time. A locked pool stays where it is and hides that whole bar (with the preset pool's type tabs), so the window is all tiles.
 - **Fixtures**: **Table** or **Tiles** layout, and which fixtures to show (all, patched, selected, or in the programmer).
 - **Executors** and **Executor grid**: executors wide × tall, which row or first executor, and **Locked to page**: a page of its own (0 follows the current page). A locked window shows that page whatever page the rest go to and its MIDI mappings act on that page. It has no page bar: its tab has a lock and says the page ("Faders 201–210 · Busking", or "· Page 3" when the page has no name).
 - **Playback monitor**: sequence (or follow the last Go), columns, banner.
@@ -2036,7 +2031,7 @@ Commands can finish by tapping. Press **Move**, tap a preset, then tap the slot 
 
 ![The command keys](images/keypad.png)
 
-**Keypad** (**Ctrl+K**) floats the on-screen command keys over the view; **+ → Command keys** puts them in a view as a regular window. Every key shows its keyboard shortcut underneath.
+**Keypad** (bottom right, or **Ctrl+K**) floats the on-screen command keys over the view; **Command keys** (double-click empty space) puts them in a view as a regular window. Every key shows its keyboard shortcut underneath.
 
 | Key | Does | Key | Does |
 | --- | --- | --- | --- |
@@ -2068,7 +2063,7 @@ The Alt keys put a preset pool on the command line ready for its number, so **Al
 
 ## Show files {#show-files}
 
-**Show → New show**, **New demo show**, **Open…**, **Save** and **Save as…** manage shows. Shows are saved in the **Lumora** folder in your **Documents** (Lumora makes it), named after the show, unless you pick somewhere else; **Open…** starts there too. The show takes its file's name: **Save as…** with a new name (from the demo show too) renames it, and the top bar shows it. A show is a single file holding everything about the show:
+**Show → New show**, **Open…**, **Open recent** (the last eight shows opened or saved), **Save**, **Save as…** and **New demo show** manage shows. Shows are saved in the **Lumora** folder in your **Documents** (Lumora makes it), named after the show, unless you pick somewhere else; **Open…** starts there too. The show takes its file's name: **Save as…** with a new name (from the demo show too) renames it, and the top bar shows it. A show is a single file holding everything about the show:
 
 - The patch and every fixture type it uses (so it opens the same on any computer).
 - Groups, presets, spreads, sequences, cues, blueprints, effects, shapes, macros, plots and images.
@@ -2166,6 +2161,31 @@ A cue or blueprint line with a red or orange dot uses a group, preset, effect or
 | **Virtual channel** | A channel that's programmed but not sent as DMX, such as a virtual dimmer. |
 
 ## What's new {#whats-new}
+
+### a.7.3.0
+
+A new look: a cleaner, more compact window with neutral grays, blue for whatever's switched on, and a finer square grid for arranging windows.
+
+**The top bar and the Show menu**
+
+- **A compact top bar**: Show, the show name, the grand master and blackout, and screens. The screen numbers open over the bar instead of pushing it aside. While the grand master or blackout holds the output down, the red outline shows all the way round.
+- **Store**, **Highlight** and **Clear** are on the keypad and the keyboard (**S**, **H**, **Esc**). **Keypad** and **Shortcuts** sit at the bottom right, by the logged-in user.
+- **The Show menu**: **New show**, **Open…**, **Open recent** (new: the last eight shows opened or saved), **Save** and **Save as…** on top, **New demo show** below them. **Learn MIDI** is in this menu now; while it's on, the Show button reads **Show · Learning MIDI** in magenta.
+- New views come from the rail's **+ New view**, windows from a double-click (or right-click) on empty space, and a view is stored with Store and a tap on it (or its right-click menu).
+
+**Windows and the grid**
+
+- **A finer, square grid**: twice the rows it had (32 above the encoders, 40 on a screen without them), with square cells: as many columns as fit, and the rail on the left takes the few pixels left over. Views made before keep their windows where they were, and windows keep their places in proportion when the Lumora window is wider or narrower.
+- **The grid is black**, with every other row and column of dots fainter. Windows side by side touch, with no gap between them.
+- **Tabs**: each window's **+** sits right after its last tab. Tabs always show their whole titles; when there are more than fit, the arrows at the right end of the header (gray otherwise) step through them a group at a time.
+- **Square pool tiles**: Small, Medium and Large are 64, 80 and 104 pixels, filling the window's width. Resizing a window with a pool in front snaps it a whole row or column of tiles at a time.
+
+**Colors and labels**
+
+- **Neutral grays**: backgrounds, panels, lines and text lost most of their blue tint.
+- **Blue for on**: buttons switched on, checked boxes, the selected fixtures, tiles and pages, and the network mode in use are blue. What's live on stage (executors, the cue running) keeps its tungsten color.
+- **Plot links**: editing a plot item, **Link to fixture or pool item** is a button of its own under **Link**, showing what it's linked to.
+- **Shorter labels**: menu items and buttons without a "the" or "this" they didn't need: **Clear list**, **Store changes**, **Go to cue**, **Remove from plot**, **Make Grid** and the like.
 
 ### a.7.2.4
 

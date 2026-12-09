@@ -30,9 +30,9 @@ struct PoolItem {
     bool active = false; // e.g. the selected sequence
 };
 
-// A grid of numbered pool slots, the way consoles show groups, presets and sequences. The
-// tiles fill the whole window: set how many wide and tall (0 fits as many of the chosen tile size
-// as there's room for) and the number the first tile has. Scroll to see the slots after them.
+// A grid of numbered pool slots: groups, presets, sequences… The tiles are square and fill the
+// window's width: set how many wide and tall (0 fits as many of the chosen tile size as there's
+// room for) and the number the first tile has. Scroll to see the slots after them.
 // Empty slots stay visible so you can store straight into them.
 class PoolTiles : public QWidget {
     Q_OBJECT
@@ -55,6 +55,8 @@ public:
     bool locked() const { return m_locked; }
     QSize sizeHint() const override { return {400, 200}; }
     QSize minimumSizeHint() const override { return {60, 40}; }
+    // The size nearest this that holds whole square tiles (for snapping the window).
+    QSize snapSize(const QSize &area) const;
 
 signals:
     void tileClicked(int id, bool occupied, Qt::KeyboardModifiers mods);
@@ -70,6 +72,8 @@ protected:
     void resizeEvent(QResizeEvent *) override;
 
 private:
+    // Columns, rows and the side of a tile (square) for the size the tiles have now.
+    void geometry(int *cols, int *rows, double *side) const;
     int columns() const;
     int rows() const;
     int visibleCount() const { return columns() * rows(); }
@@ -79,7 +83,7 @@ private:
 
     QVector<PoolItem> m_items;
     bool m_store = false;
-    int m_size = 1, m_tileW = 86, m_tileH = 58;
+    int m_size = 1, m_tile = 80;   // the side "fit" aims for
     int m_cols = 0, m_rows = 0;   // 0 = fit
     int m_first = 1;              // the slot in the top-left corner
     bool m_locked = false;

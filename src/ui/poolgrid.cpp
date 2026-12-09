@@ -42,10 +42,9 @@ void PoolTiles::setItems(const QVector<PoolItem> &items)
 
 void PoolTiles::setTileSize(int size)
 {
-    static const int w[] = {66, 86, 118}, h[] = {44, 58, 80};
+    static const int side[] = {64, 80, 104};
     m_size = std::clamp(size, 0, 2);
-    m_tileW = w[m_size];
-    m_tileH = h[m_size];
+    m_tile = side[m_size];
     update();
 }
 
@@ -71,45 +70,91 @@ void PoolTiles::setStoreMode(bool on)
     update();
 }
 
+void PoolTiles::geometry(int *colsOut, int *rowsOut, double *sideOut) const
+{
+    const double g = kGap, W = std::max(1, width()), H = std::max(1, height());
+    auto fitting = [g](double length, double side) { return std::max(1, int(std::floor((length + g) / (side + g)))); };
+    auto sideFor = [g](double length, int n) { return (length - (n - 1) * g) / n; };
+    int cols, rws;
+    double side;
+    if (m_cols > 0 && m_rows > 0) {
+        cols = m_cols;
+        rws = m_rows;
+        side = std::min(sideFor(W, cols), sideFor(H, rws));
+    } else if (m_cols > 0) {
+        cols = m_cols;
+        side = std::min(sideFor(W, cols), H);
+        rws = fitting(H, side);
+    } else if (m_rows > 0) {
+        rws = m_rows;
+        side = std::min(sideFor(H, rws), W);
+        cols = fitting(W, side);
+    } else {
+        // As many of the tile size as fit across, then stretched (or squeezed) a little to fill
+        // the width exactly; as many rows of those as fit.
+        cols = std::max(1, int(std::lround((W + g) / (m_tile + g))));
+        side = sideFor(W, cols);
+        if (side > H) {   // a short window: tiles as tall as it is
+            side = H;
+            cols = fitting(W, side);
+        }
+        rws = fitting(H, side);
+    }
+    *colsOut = cols;
+    *rowsOut = rws;
+    *sideOut = std::max(1.0, side);
+}
+
+QSize PoolTiles::snapSize(const QSize &area) const
+{
+    int cols, rws;
+    double side;
+    geometry(&cols, &rws, &side);
+    const double unit = (m_cols > 0 || m_rows > 0 ? side : m_tile) + kGap;
+    auto snap = [unit](int length) { return int(std::lround(std::max(1L, std::lround((length + kGap) / unit)) * unit - kGap)); };
+    return {snap(area.width()), snap(area.height())};
+}
+
 int PoolTiles::columns() const
 {
-    return m_cols > 0 ? m_cols : std::max(1, (width() + kGap) / (m_tileW + kGap));
+    int c, r;
+    double side;
+    geometry(&c, &r, &side);
+    return c;
 }
 
 int PoolTiles::rows() const
 {
-    return m_rows > 0 ? m_rows : std::max(1, (height() + kGap) / (m_tileH + kGap));
+    int c, r;
+    double side;
+    geometry(&c, &r, &side);
+    return r;
 }
 
 QRect PoolTiles::tileRect(int index) const
 {
-    // Tiles share the whole window evenly, edge to edge.
-    const int cols = columns(), rws = rows();
-    const double w = double(width() - (cols - 1) * kGap) / cols;
-    const double h = double(height() - (rws - 1) * kGap) / rws;
+    // Square tiles from the top-left corner, filling the width.
+    int cols, rws;
+    double side;
+    geometry(&cols, &rws, &side);
     const int c = index % cols, r = index / cols;
-    const int x0 = int(std::lround(c * (w + kGap))), x1 = int(std::lround(c * (w + kGap) + w));
-    const int y0 = int(std::lround(r * (h + kGap))), y1 = int(std::lround(r * (h + kGap) + h));
+    const int x0 = int(std::lround(c * (side + kGap))), x1 = int(std::lround(c * (side + kGap) + side));
+    const int y0 = int(std::lround(r * (side + kGap))), y1 = int(std::lround(r * (side + kGap) + side));
     return {x0, y0, std::max(1, x1 - x0), std::max(1, y1 - y0)};
 }
 
 int PoolTiles::indexAt(const QPoint &p) const
 {
-    // Straight from the grid: which column and row, then check it's on the tile, not the gap.
-    const int cols = columns(), rws = rows();
-    if (p.x() < 0 || p.y() < 0 || width() <= 0 || height() <= 0)
+    int cols, rws;
+    double side;
+    geometry(&cols, &rws, &side);
+    if (p.x() < 0 || p.y() < 0)
         return -1;
-    const int c = std::min(cols - 1, p.x() * cols / width());
-    const int r = std::min(rws - 1, p.y() * rws / height());
-    for (int dc = -1; dc <= 1; ++dc)   // rounding can put the point in a neighbour
-        for (int dr = -1; dr <= 1; ++dr) {
-            const int cc = c + dc, rr = r + dr;
-            if (cc < 0 || rr < 0 || cc >= cols || rr >= rws)
-                continue;
-            if (tileRect(rr * cols + cc).contains(p))
-                return rr * cols + cc;
-        }
-    return -1;
+    const int c = int(p.x() / (side + kGap)), r = int(p.y() / (side + kGap));
+    if (c >= cols || r >= rws)
+        return -1;
+    const int index = r * cols + c;
+    return tileRect(index).contains(p) ? index : -1;
 }
 
 void PoolTiles::paintEvent(QPaintEvent *)
@@ -131,15 +176,15 @@ void PoolTiles::paintEvent(QPaintEvent *)
             if (!m_store)
                 outline.setAlpha(hover ? 255 : 150);
             p.setPen(QPen(outline, 1, m_store ? Qt::DashLine : Qt::SolidLine));
-            p.setBrush(hover ? QColor(0x20, 0x24, 0x2c) : Qt::transparent);
+            p.setBrush(hover ? QColor(0x24, 0x25, 0x28) : Qt::transparent);
             p.drawRoundedRect(r, 6, 6);
             p.setFont(theme::uiFont(8));
             p.setPen(theme::faint);
             p.drawText(r.adjusted(7, 5, -6, -4), Qt::AlignLeft | Qt::AlignTop, QString::number(id));
             continue;
         }
-        p.setPen(QPen(item->active ? theme::live : (m_store ? theme::programmer : theme::line), item->active ? 1.5 : 1));
-        p.setBrush(hover ? QColor(0x2d, 0x33, 0x3d) : theme::raised);
+        p.setPen(QPen(item->active ? theme::active : (m_store ? theme::programmer : theme::line), item->active ? 1.5 : 1));
+        p.setBrush(hover ? QColor(0x33, 0x35, 0x37) : theme::raised);
         p.drawRoundedRect(r, 6, 6);
         if (item->tag.isValid()) {
             p.setPen(Qt::NoPen);

@@ -33,6 +33,8 @@ public:
     void addWidget(QWidget *w);
     // Window options: a row of choices (one is current) and a number. Both apply as you change them.
     void addSegmented(const QString &label, const QStringList &options, int current, std::function<void(int)> apply);
+    // One button the full width, in the segmented buttons' style, under its own heading.
+    void addButton(const QString &section, const QString &label, std::function<void()> fn);
     void addNumber(const QString &label, int min, int max, int value, std::function<void(int)> apply, int step = 1);
     // Seconds, applied as you change them; with `optional`, the bottom of the range is "None" (-1).
     // A scrolling list of choices, for long lists such as a gobo wheel's slots.

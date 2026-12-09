@@ -543,7 +543,7 @@ PatchView::PatchView(AppContext *ctx, QWidget *parent) : QWidget(parent), m_ctx(
         });
         const QVector<int> fids = selectedFids();
         const FixtureType *t = fids.isEmpty() ? nullptr : m_ctx->show->fixtureType(fids.first());
-        QAction *edit = menu.addAction(t ? tr("Edit %1 %2…").arg(t->manufacturer, t->name) : tr("Edit the selected fixture's type…"),
+        QAction *edit = menu.addAction(t ? tr("Edit %1 %2…").arg(t->manufacturer, t->name) : tr("Edit selected fixture's type…"),
                                        this, [this, id = t ? t->id : QString()]() {
                                            FixtureEditorDialog d(m_ctx, id, this);
                                            d.exec();
@@ -726,7 +726,7 @@ PatchView::PatchView(AppContext *ctx, QWidget *parent) : QWidget(parent), m_ctx(
             d.exec();
         });
         const QString typeId = f ? f->typeId : QString();
-        ed->addAction(tr("Edit this fixture type…"), [this, typeId]() {
+        ed->addAction(tr("Edit fixture type…"), [this, typeId]() {
             FixtureEditorDialog d(m_ctx, typeId, this);
             d.exec();
         });

@@ -37,7 +37,7 @@ QColor colorForName(const QString &raw)
         {"magenta", QColor(255, 40, 220)}, {"yellow", QColor(255, 235, 40)}, {"cyan", QColor(40, 220, 255)},
         {"orange", QColor(255, 120, 20)}, {"pink", QColor(255, 120, 190)}, {"purple", QColor(150, 60, 255)},
         {"lavender", QColor(190, 150, 255)}, {"uv", QColor(110, 40, 255)}, {"cto", QColor(255, 200, 140)},
-        {"ctb", QColor(190, 215, 255)}, {"lime", QColor(180, 255, 40)},
+        {"ctb", QColor(0xbe, 0xd7, 0xff)}, {"lime", QColor(180, 255, 40)},
     };
     const QString n = raw.trimmed().toLower();
     if (names.contains(n))
@@ -654,7 +654,7 @@ void FixtureTiles::paintEvent(QPaintEvent *ev)
 
     // An open fixture and its subfixtures sit together on a tray, row by row, so the cells
     // visibly hang off their fixture.
-    const QColor tray = theme::mix(theme::raised, theme::live, 0.18);
+    const QColor tray = theme::mix(theme::raised, theme::active, 0.18);
     for (int i = 0; i < fids.size(); ++i) {
         if (m_model->depthOf(fids[i]) != 0 || !m_model->hasCells(fids[i]) || !m_model->isExpanded(fids[i]))
             continue;
@@ -694,7 +694,7 @@ void FixtureTiles::paintEvent(QPaintEvent *ev)
         QColor c = approximateColor(out, show->fixtureMode(fid));
         if (!c.isValid() || c == QColor(0, 0, 0))
             c = QColor(255, 236, 200);
-        p.setPen(QPen(selected ? theme::live : theme::line, selected ? 1.6 : 1));
+        p.setPen(QPen(selected ? theme::active : theme::line, selected ? 1.6 : 1));
         p.setBrush(theme::panel);
         p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5);
         if (level > 0.003) {
@@ -706,7 +706,7 @@ void FixtureTiles::paintEvent(QPaintEvent *ev)
             p.drawRoundedRect(QRectF(r.left() + 3, r.bottom() - gh - 2, (r.width() - 6) * std::max(0.08, level), gh), 2, 2);
         }
         // ID and name
-        p.setPen(selected ? theme::live : theme::text);
+        p.setPen(selected ? theme::active : theme::text);
         p.setFont(theme::uiFont(11, QFont::DemiBold));
         p.drawText(r.adjusted(7, 4, -7, 0), Qt::AlignLeft | Qt::AlignTop, m_ctx->show->idText(fid));
         p.setFont(theme::uiFont(8));
@@ -764,7 +764,7 @@ void FixtureTiles::paintEvent(QPaintEvent *ev)
             }
             tri.closeSubpath();
             p.setPen(Qt::NoPen);
-            p.setBrush(open ? theme::live : theme::muted);
+            p.setBrush(open ? theme::active : theme::muted);
             p.drawPath(tri);
         }
         if (!fx->patched()) {
@@ -844,7 +844,7 @@ public:
             p->save();
             p->setRenderHint(QPainter::Antialiasing);
             p->setPen(Qt::NoPen);
-            p->setBrush(m_model->hidesSelection(fid) ? theme::live : theme::muted);
+            p->setBrush(m_model->hidesSelection(fid) ? theme::active : theme::muted);
             const QPointF c(option.rect.left() + level + 9, option.rect.center().y() + 0.5);
             QPolygonF tri;
             if (m_model->isExpanded(fid))

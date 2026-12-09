@@ -182,9 +182,9 @@ SessionView::SessionView(AppContext *ctx, QWidget *parent) : QWidget(parent), m_
         b->setMinimumSize(96, 32);
         b->setStyleSheet(QStringLiteral("QToolButton { background: %1; border: 1px solid %2; border-radius: 6px; color: %3; padding: 4px 14px; }"
                                         "QToolButton:hover { color: %4; border-color: %3; }"
-                                        "QToolButton:checked { background: %5; border-color: %5; color: #14110c; font-weight: 600; }")
+                                        "QToolButton:checked { background: %5; border-color: %5; color: #0b1320; font-weight: 600; }")
                              .arg(theme::raised.name(), theme::line.name(), theme::muted.name(), theme::text.name(),
-                                  theme::programmer.name()));
+                                  theme::active.name()));
         m_modes->addButton(b, int(m));
         head->addWidget(b);
     }

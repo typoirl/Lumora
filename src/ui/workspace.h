@@ -148,12 +148,16 @@ class PanelFrame;
 class Workspace : public QWidget {
     Q_OBJECT
 public:
-    static constexpr int kCols = 24;
-    static constexpr int kRows = 16;   // rows on the main screen, above the encoders
+    // Rows are fixed; columns follow the width, so the cells come out square (the main window
+    // sets them; see MainWindow::fitGrid). Windows are kept in proportion when the grid changes.
+    static constexpr int kCols = 48;   // until the window says otherwise
+    static constexpr int kRows = 32;   // rows on the main screen, above the encoders
     // Screens without the encoder bar get its height as extra rows, so cells stay the same size.
-    static constexpr int kExtraRows = 4;
+    static constexpr int kExtraRows = 8;
     int rows() const { return m_rows; }
+    int cols() const { return m_cols; }
     void setRows(int rows);
+    void setGrid(int cols, int rows);
 
     explicit Workspace(AppContext *ctx, QWidget *parent = nullptr);
 
@@ -162,11 +166,14 @@ public:
     QWidget *addPanel(const QString &typeId, const QRect &cells = QRect());
     bool hasPanel(const QString &typeId) const;    // any tab of this type
     bool raisePanel(const QString &typeId);        // brings its tab to the front
-    // The windows as JSON: [{x, y, w, h, tabs: ["type" | {type, options}], current}], in grid cells.
+    // The windows as JSON: [{x, y, w, h, cols, rows, tabs: ["type" | {type, options}], current}], in
+    // cells of a grid cols × rows.
     QJsonArray layout() const;
     void loadLayout(const QJsonArray &frames);   // replaces every window
     // Two layouts show the same windows (which tab is in front doesn't count).
     static bool sameLayout(const QJsonArray &a, const QJsonArray &b);
+    // Every window with the grid it's on ("cols", "rows"), older layouts taken as 24 columns.
+    static QJsonArray withGrid(const QJsonArray &frames);
     void contentChanged() { notifyEdited(); }   // a window's own state (see panelStateChanged)
 
     QSize minimumSizeHint() const override { return {240, 160}; }
@@ -201,6 +208,7 @@ private:
     QWidget *createPanel(const QString &typeId, const QJsonObject &options = {});
     QRect growFrom(const QPoint &cell, int maxW, int maxH, const PanelFrame *ignore = nullptr) const;
     QRect largestFree() const;
+    QRect mapCells(const QRect &r, const QSize &grid) const;
     PanelFrame *frameAt(const QPoint &pos) const;
     void notifyEdited();
     void clearFrames();
@@ -215,6 +223,7 @@ private:
     PanelFrame *m_dropFrame = nullptr;
     bool m_restoring = false;
     int m_rows = kRows;
+    int m_cols = kCols;
 };
 
 } // namespace lumora

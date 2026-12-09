@@ -327,7 +327,7 @@ void PlaybackMonitor::editCell(int row, int column)
     if (e) {
         ed->addSection(QString());
         const int page = e->page, num = e->number;
-        ed->addAction(tr("Go to this cue"), [this, page, num, row]() {
+        ed->addAction(tr("Go to cue"), [this, page, num, row]() {
             if (Executor *x = m_ctx->show->executor(page, num))
                 m_ctx->show->gotoCue(*x, row, true);
         });

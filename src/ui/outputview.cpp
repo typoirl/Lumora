@@ -45,7 +45,7 @@ RouteDialog::RouteDialog(const OutputConfig &c, QWidget *parent) : QDialog(paren
     m_protocol->setValue(c.protocolUniverse);
     m_host = new QLineEdit(c.host, this);
     m_nic = new QComboBox(this);
-    m_nic->addItem(tr("Any (the system picks)"), QString());
+    m_nic->addItem(tr("Any (system picks)"), QString());
     for (const auto &n : networkInterfaces())
         m_nic->addItem(n.first, n.second);
     if (!c.interfaceAddress.isEmpty() && m_nic->findData(c.interfaceAddress) < 0)
@@ -143,7 +143,7 @@ void DmxMonitor::paintEvent(QPaintEvent *)
         p.setPen(Qt::NoPen);
         p.setBrush(v ? theme::mix(theme::raised, theme::live, 0.15 + 0.7 * v / 255.0) : theme::panel);
         p.drawRoundedRect(r, 2, 2);
-        p.setPen(v ? QColor(0x14, 0x17, 0x1c) : theme::faint);
+        p.setPen(v ? QColor(0x17, 0x18, 0x19) : theme::faint);
         if (v > 0 || cw > 26)
             p.drawText(r, Qt::AlignCenter, v ? QString::number(v) : QString::number(i + 1));
     }
@@ -158,7 +158,7 @@ bool isNetwork(OutputKind k) { return k == OutputKind::ArtNet || k == OutputKind
 
 void fillInterfaces(QComboBox *c, const QString &current)
 {
-    c->addItem(QObject::tr("Any (the system picks)"), QString());
+    c->addItem(QObject::tr("Any (system picks)"), QString());
     for (const auto &n : networkInterfaces())
         c->addItem(n.first, n.second);
     if (!current.isEmpty() && c->findData(current) < 0)
@@ -397,7 +397,7 @@ void OutputView::refresh()
         auto *uni = new QSpinBox(m_routes);
         uni->setRange(1, kMaxUniverses);
         uni->setValue(c.firstUniverse);
-        uni->setToolTip(tr("The console universe this output sends"));
+        uni->setToolTip(tr("The Lumora universe this output sends"));
         connect(uni, &QSpinBox::editingFinished, this, [this, r, uni]() {
             const int u = uni->value();
             apply(r, [u](OutputConfig &x) { x.firstUniverse = u; });

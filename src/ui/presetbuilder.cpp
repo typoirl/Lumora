@@ -319,7 +319,7 @@ private:
                 list->item(i)->setHidden(!q.isEmpty() && !list->item(i)->text().contains(q, Qt::CaseInsensitive));
         });
         auto *bb = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
-        bb->button(QDialogButtonBox::Ok)->setText(tr("Add the selected gels"));
+        bb->button(QDialogButtonBox::Ok)->setText(tr("Add selected gels"));
         connect(bb, &QDialogButtonBox::accepted, &d, &QDialog::accept);
         connect(bb, &QDialogButtonBox::rejected, &d, &QDialog::reject);
         v->addWidget(bb);

@@ -405,7 +405,7 @@ void XyPad::paintEvent(QPaintEvent *)
 
     const QRectF area = QRectF(rect()).adjusted(1, 1, -1, -15);
     p.setPen(QPen(theme::line, 1));
-    p.setBrush(QColor(0x14, 0x17, 0x1c));
+    p.setBrush(QColor(0x17, 0x18, 0x19));
     p.drawRoundedRect(area, 4, 4);
     // Quarter lines, and the middle (0°, 0°) a little brighter.
     for (int i = 1; i < 4; ++i) {
@@ -419,7 +419,7 @@ void XyPad::paintEvent(QPaintEvent *)
     for (int i = int(pts.size()) - 1; i >= 0; --i) {
         const QPointF at(area.left() + pts[i].x() * area.width(), area.top() + pts[i].y() * area.height());
         p.setPen(Qt::NoPen);
-        p.setBrush(i == 0 ? c : theme::mix(QColor(0x14, 0x17, 0x1c), c, 0.6));
+        p.setBrush(i == 0 ? c : theme::mix(QColor(0x17, 0x18, 0x19), c, 0.6));
         p.drawEllipse(at, i == 0 ? 4.5 : 3.0, i == 0 ? 4.5 : 3.0);
         if (i == 0) {
             p.setPen(QPen(c, 1.2));
@@ -577,7 +577,7 @@ void ShaperView::paintEvent(QPaintEvent *)
     const double h = half();
     const QPointF c(width() / 2.0, height() / 2.0);
     p.setPen(QPen(theme::line, 1));
-    p.setBrush(QColor(0x14, 0x17, 0x1c));
+    p.setBrush(QColor(0x17, 0x18, 0x19));
     p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
     p.translate(c);
     p.rotate(rot);
@@ -585,7 +585,7 @@ void ShaperView::paintEvent(QPaintEvent *)
     const QRectF square(-1, -1, 2, 2);
     // The beam, light grey; the blades darker over it, clipped to the gate.
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0xc9, 0xcc, 0xd2));
+    p.setBrush(QColor(0xcc, 0xcd, 0xcf));
     p.drawEllipse(square);
     QPainterPath gate;
     gate.addRect(square);
@@ -645,7 +645,7 @@ void ShaperView::paintEvent(QPaintEvent *)
             for (int end = 1; end <= 2; ++end) {
                 const QPointF at = toWidget(end == 1 ? bl[n].pa * 0.78 + bl[n].pb * 0.22 : bl[n].pb * 0.78 + bl[n].pa * 0.22);
                 p.setPen(QPen(hot && m_dragEnd == end ? theme::programmer : accent, 1.2));
-                p.setBrush(QColor(0x14, 0x17, 0x1c));
+                p.setBrush(QColor(0x17, 0x18, 0x19));
                 p.drawEllipse(at, 5, 5);
                 p.setPen(theme::text);
                 p.drawText(QRectF(at.x() - 5, at.y() - 5, 10, 10), Qt::AlignCenter, end == 1 ? QStringLiteral("A") : QStringLiteral("B"));
@@ -832,7 +832,7 @@ EncoderBar::EncoderBar(AppContext *ctx, QWidget *parent, bool mainBar) : QWidget
         b->setStyleSheet(QStringLiteral(
             "QToolButton { background: %1; border: 1px solid %2; border-left: 3px solid %3; border-radius: 4px;"
             " color: %4; padding: 0 6px; text-align: left; }"
-            "QToolButton:checked { background: #2c313b; color: %5; border-color: %3; }"
+            "QToolButton:checked { background: #323335; color: %5; border-color: %3; }"
             "QToolButton:disabled { color: %6; border-left-color: %2; }")
                              .arg(theme::raised.name(), theme::line.name(), c.name(), theme::muted.name(),
                                   theme::text.name(), theme::faint.name()));

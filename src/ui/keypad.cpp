@@ -56,7 +56,7 @@ QPushButton *makeKey(const QString &label, const QString &command, KeyKind kind,
     if (!accent.isEmpty())
         css += QStringLiteral("QPushButton { border-bottom: 2px solid %1; }").arg(accent);
     if (kind == KeyKind::Number || kind == KeyKind::Action)
-        css += QStringLiteral("QPushButton { background: #2f353f; }");
+        css += QStringLiteral("QPushButton { background: #353739; }");
     b->setStyleSheet(css);
     return b;
 }
@@ -67,7 +67,7 @@ CommandKeypad::CommandKeypad(AppContext *ctx, bool embedded, QWidget *parent)
 {
     setObjectName("keypad");
     if (!embedded)
-        setStyleSheet(QStringLiteral("QFrame#keypad { background: %1; border: 1px solid #4a5260; border-radius: 10px; }")
+        setStyleSheet(QStringLiteral("QFrame#keypad { background: %1; border: 1px solid #525458; border-radius: 10px; }")
                           .arg(theme::panel.name()));
     setCursor(Qt::ArrowCursor);
     auto *v = new QVBoxLayout(this);
@@ -145,8 +145,8 @@ CommandKeypad::CommandKeypad(AppContext *ctx, bool embedded, QWidget *parent)
     }
     QPushButton *clearAll = makeKey(tr("Clear All"), QStringLiteral("ClearAll"), KeyKind::Action, this, &hints);
     QPushButton *enter = makeKey(tr("Enter"), QStringLiteral("Enter"), KeyKind::Action, this, &hints);
-    enter->setStyleSheet(QStringLiteral("QPushButton { background: #3a3220; border-color: %1; } QLabel { color: %1; font-weight: 600; }")
-                             .arg(theme::live.name()));
+    enter->setStyleSheet(QStringLiteral("QPushButton { background: #1d2c42; border-color: %1; } QLabel { color: %1; font-weight: 600; }")
+                             .arg(theme::active.name()));
     connect(clearAll, &QPushButton::clicked, this, [this]() { m_ctx->pressKey("ClearAll"); });
     connect(enter, &QPushButton::clicked, this, [this]() { m_ctx->pressKey("Enter"); });
     pad->addWidget(clearAll, 4, 0, 1, 2);
@@ -159,7 +159,7 @@ CommandKeypad::CommandKeypad(AppContext *ctx, bool embedded, QWidget *parent)
     auto syncHints = [hints](bool on) {
         for (QLabel *h : hints)
             h->setStyleSheet(QStringLiteral("background: transparent; border: none; color: %1;")
-                                 .arg(on ? theme::muted.name() : QStringLiteral("#3c424d")));
+                                 .arg(on ? theme::muted.name() : QStringLiteral("#424447")));
     };
     connect(ctx, &AppContext::shortcutsChanged, this, syncHints);
     syncHints(ctx->shortcutsEnabled());

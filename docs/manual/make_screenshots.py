@@ -47,7 +47,7 @@ SHOTS = {
     'fixture-tiles': (['--page', '0', '--run', 'Fixture 21.1 Thru 21.4;At 70'],
                       {'LUMORA_PANEL_OPTIONS': 'fixtures|{"layout":"tiles","expanded":[21]}'}, (120, 310, 1500, 500)),
     'pools': (['--page', '0'], {}, (120, 55, 1500, 310)),
-    'top-bar': (['--page', '0'], {}, (0, 0, 1500, 52)),
+    'top-bar': (['--page', '0'], {}, (0, 0, 1500, 38)),
     'rail': (['--page', '0'], {}, (0, 52, 120, 420)),
     'command-line': (['--page', '0', '--run', 'Fixture 1 Thru 4'], {}, (0, 893, 1500, 940)),
     'cue-list': (['--page', '1', '--run', 'Cue 4 Follow'], {}, (120, 55, 1500, 420)),

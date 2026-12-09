@@ -84,7 +84,7 @@ PlotsPanel::PlotsPanel(AppContext *ctx, QWidget *parent) : PoolPanel(tr("Plots")
                 m_ctx->run(QStringLiteral("Store Plot %1").arg(id));
                 m_ctx->run(QStringLiteral("Plot %1").arg(id));
             });
-            ed->addAction(tr("New plot with the selected fixtures"), [this, id]() {
+            ed->addAction(tr("New plot with selected fixtures"), [this, id]() {
                 m_ctx->run(QStringLiteral("Store Plot %1").arg(id));
                 QStringList ids;
                 for (int fid : m_ctx->show->selection())
@@ -103,7 +103,7 @@ PlotsPanel::PlotsPanel(AppContext *ctx, QWidget *parent) : PoolPanel(tr("Plots")
         }, true, tr("Plot %1").arg(id));
         ed->addSection(QString());
         ed->addAction(tr("Show it"), [this, id]() { m_ctx->run(QStringLiteral("Plot %1").arg(id)); });
-        ed->addAction(tr("Add the selected fixtures"), [this, id]() {
+        ed->addAction(tr("Add selected fixtures"), [this, id]() {
             QStringList ids;
             for (int fid : m_ctx->show->selection())
                 ids << m_ctx->show->idText(fid);
@@ -438,7 +438,7 @@ void PlotCanvas::paintEvent(QPaintEvent *)
     QPainter p(this);
     const Plot *pl = plot();
     if (!pl) {
-        p.fillRect(rect(), QColor(0x12, 0x15, 0x1a));
+        p.fillRect(rect(), QColor(0x15, 0x16, 0x17));
         p.setPen(theme::muted);
         p.drawText(rect(), Qt::AlignCenter, tr("No plot. Tap one in the Plots pool, or right-click an empty slot there to make one."));
         return;
@@ -476,7 +476,7 @@ void PlotCanvas::paintScene(QPainter &p, const Plot &plotRef, int from, int to, 
     const Plot *pl = &plotRef;
     p.setRenderHint(QPainter::Antialiasing);
     if (background)
-        p.fillRect(rect(), QColor(0x12, 0x15, 0x1a));
+        p.fillRect(rect(), QColor(0x15, 0x16, 0x17));
     if (background && !pl->backgroundColor.isEmpty())
         p.fillRect(rect(), QColor(pl->backgroundColor));   // a solid background: the whole sheet
     // A faint grid while editing, so things line up.
@@ -655,14 +655,14 @@ void PlotCanvas::paintScene(QPainter &p, const Plot &plotRef, int from, int to, 
                 shape.addRoundedRect(r.adjusted(1, 1, -1, -1), 5, 5);
             const bool selected = sel.contains(it.fid);
             const bool programmed = show->programmerValues().contains(it.fid);
-            QPen outline(selected ? theme::live : exists ? theme::line : theme::faint, selected ? 2.5 : 1,
+            QPen outline(selected ? theme::active : exists ? theme::line : theme::faint, selected ? 2.5 : 1,
                          exists ? Qt::SolidLine : Qt::DashLine);
             p.setPen(outline);
             p.setBrush(lit);
             p.drawPath(shape);   // filled and outlined in one go
             if (programmed) {   // in the programmer: a coral dot in the corner
                 const double d = std::clamp(std::min(r.width(), r.height()) * 0.16, 3.0, 9.0);
-                p.setPen(QPen(QColor(0x12, 0x15, 0x1a), 1));
+                p.setPen(QPen(QColor(0x15, 0x16, 0x17), 1));
                 p.setBrush(theme::programmer);
                 p.drawEllipse(it.round ? QPointF(r.right() - d * 0.6, r.top() + d * 0.6) : QPointF(r.right() - d - 2, r.top() + d + 2), d / 2, d / 2);
             }
@@ -721,8 +721,8 @@ void PlotCanvas::paintScene(QPainter &p, const Plot &plotRef, int from, int to, 
     if (to < pl->items.size())
         return;   // a layer under the rest: the overlays come with the last one
     if (m_drag == Lasso) {
-        p.setPen(QPen(theme::live, 1, Qt::DashLine));
-        QColor fill = theme::live;
+        p.setPen(QPen(theme::active, 1, Qt::DashLine));
+        QColor fill = theme::active;
         fill.setAlpha(30);
         p.setBrush(fill);
         p.drawRect(QRectF(m_pressPos, m_lastPos).normalized());
@@ -1135,7 +1135,7 @@ void PlotCanvas::itemMenu(int index, const QPoint &global)
         });
     if (it.kind != PlotItem::Object) {
         // Linked: tapped, it acts like the fixture or pool object it stands for.
-        ed->addAction(it.link.isEmpty() ? tr("Link to a fixture or pool object…") : tr("Linked to %1: change…").arg(it.link),
+        ed->addButton(it.link.isEmpty() ? tr("Link") : tr("Link: %1").arg(it.link), tr("Link to fixture or pool item"),
                       [this, change, current = it.link, global]() {
             pickPoolObject(m_ctx, this, global, tr("Target"), current, true,
                            [change](const QString &link) { change([link](PlotItem &x) { x.link = link; }); });
@@ -1238,7 +1238,7 @@ void PlotCanvas::itemMenu(int index, const QPoint &global)
             });
     }
     ed->addSection(QString());
-    ed->addAction(set.size() > 1 ? tr("Remove these %1 from the plot").arg(set.size()) : tr("Remove from the plot"),
+    ed->addAction(set.size() > 1 ? tr("Remove these %1 from plot").arg(set.size()) : tr("Remove from plot"),
                   [this, show, id, set]() {
         const Plot *cur = show->plot(id);
         if (!cur)
@@ -1268,7 +1268,7 @@ public:
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("objectDrop");
-        setStyleSheet(QStringLiteral("QFrame#objectDrop { background: %1; border: 1px solid #4a5260; }").arg(theme::panel.name()));
+        setStyleSheet(QStringLiteral("QFrame#objectDrop { background: %1; border: 1px solid #525458; }").arg(theme::panel.name()));
         resize(800, 440);
         auto *v = new QVBoxLayout(this);
         v->setContentsMargins(6, 6, 6, 6);
@@ -1772,8 +1772,8 @@ void PlotView::fillAlignMenu(QMenu *menu)
     const int units = m_canvas->pickedUnits();
     const auto to = PlotCanvas::AlignTo(std::clamp(m_ctx->uiValue("plotAlignTo", 0).toInt(), 0, int(PlotCanvas::WholePlot)));
     QMenu *rel = menu->addMenu(tr("Relative to"));
-    const QStringList names = {tr("Last picked"), tr("First picked"), tr("Biggest"), tr("Smallest"), tr("The picked things together"),
-                               tr("The whole plot")};
+    const QStringList names = {tr("Last picked"), tr("First picked"), tr("Biggest"), tr("Smallest"), tr("Picked things together"),
+                               tr("Whole plot")};
     for (int i = 0; i < names.size(); ++i) {
         QAction *a = rel->addAction(names[i], this, [this, i]() { m_ctx->setUiValue("plotAlignTo", i); });
         a->setCheckable(true);
@@ -1824,7 +1824,7 @@ void PlotView::backgroundMenu(const QPoint &global)
     lock->setChecked(locked);
     lock->setEnabled(has);
     menu.addSeparator();
-    menu.addAction(m_barHidden ? tr("Show the top bar") : tr("Hide the top bar"), this, [this]() { setBarHidden(!m_barHidden); });
+    menu.addAction(m_barHidden ? tr("Show top bar") : tr("Hide top bar"), this, [this]() { setBarHidden(!m_barHidden); });
     menu.exec(global);
 }
 
@@ -1851,7 +1851,7 @@ void PlotView::fillAddMenu(QMenu *menuPtr)
         m_ctx->run(QStringLiteral("Assign Fixture %1 At Plot %2").arg(ids.join(QStringLiteral(" + "))).arg(id));
     });
     menu.addAction(tr("Pool object…"), this, [this, id]() {
-        pickPoolObject(m_ctx, this, QCursor::pos(), tr("Add to the plot"), QString(), false, [this, id](const QString &object) {
+        pickPoolObject(m_ctx, this, QCursor::pos(), tr("Add to plot"), QString(), false, [this, id](const QString &object) {
             if (!object.isEmpty())   // a fixture goes on as a fixture, anything else as its tile
                 m_ctx->run(QStringLiteral("Assign %1 At Plot %2").arg(object).arg(id));
         });
@@ -1872,7 +1872,7 @@ void PlotView::fillAddMenu(QMenu *menuPtr)
         m_ctx->show->setPlot(p);
     });
     // Pictures come from the image pool: its symbols and anything imported.
-    QMenu *imgs = menu.addMenu(tr("Image from the pool"));
+    QMenu *imgs = menu.addMenu(tr("Image from pool"));
     for (const PoolImage &img : m_ctx->show->images()) {
         const QPixmap pm = PlotCanvas::renderImage(img.data, QSize(20, 20), img.tintable ? theme::text.name() : QString());
         imgs->addAction(QIcon(pm), QStringLiteral("%1  %2").arg(img.id).arg(img.displayName()), this,
@@ -1880,33 +1880,33 @@ void PlotView::fillAddMenu(QMenu *menuPtr)
     }
     if (m_ctx->show->images().isEmpty())
         imgs->addAction(tr("The image pool is empty"))->setEnabled(false);
-    menu.addAction(tr("Import a picture into the pool…"), this, [this]() { addPicture(false); });
+    menu.addAction(tr("Import picture into pool…"), this, [this]() { addPicture(false); });
     // One background at a time: adding one replaces the one there.
     QMenu *bg = menu.addMenu(tr("Background"));
-    bg->addAction(tr("Image from the pool…"), this, [this]() {
+    bg->addAction(tr("Image from pool…"), this, [this]() {
         const int chosen = pickPoolImage(m_ctx, this, 0);
         if (chosen > 0)
             placeImage(chosen, true);
     });
-    bg->addAction(tr("Import a picture into the pool…"), this, [this]() { addPicture(true); });
+    bg->addAction(tr("Import picture into pool…"), this, [this]() { addPicture(true); });
     bg->addAction(tr("Solid color…"), this, [this]() { setBackgroundColor(); });
 }
 
 void PlotView::fillBackgroundMenu(QMenu *menu)
 {
     const Plot *p = m_ctx->show->plot(m_canvas->plotId());
-    menu->addAction(p && p->hasBackgroundImage() ? tr("Change image…") : tr("Image from the pool…"), this, [this]() {
+    menu->addAction(p && p->hasBackgroundImage() ? tr("Change image…") : tr("Image from pool…"), this, [this]() {
         const int chosen = pickPoolImage(m_ctx, this, 0);
         if (chosen > 0)
             placeImage(chosen, true);
     });
-    menu->addAction(tr("Import a picture into the pool…"), this, [this]() { addPicture(true); });
+    menu->addAction(tr("Import picture into pool…"), this, [this]() { addPicture(true); });
     menu->addAction(p && !p->backgroundColor.isEmpty() ? tr("Change color…") : tr("Solid color…"), this,
                     [this]() { setBackgroundColor(); });
-    menu->addAction(tr("Fit the image to the plot"), this, [this]() { fitBackground(); })
+    menu->addAction(tr("Fit image to plot"), this, [this]() { fitBackground(); })
         ->setEnabled(p && p->hasBackgroundImage());
     menu->addSeparator();
-    menu->addAction(tr("Remove the background"), this, [this]() { removeBackground(); })->setEnabled(p && p->hasBackground());
+    menu->addAction(tr("Remove background"), this, [this]() { removeBackground(); })->setEnabled(p && p->hasBackground());
 }
 
 void PlotView::setBackgroundColor()
@@ -2052,7 +2052,7 @@ void PlotView::buildOptions(QuickEditor *editor)
         editor->addSection(tr("Background"));
         const PoolImage *bgImg = p->backgroundImageId > 0 ? m_ctx->show->image(p->backgroundImageId) : nullptr;
         editor->addAction(p->hasBackgroundImage() ? tr("Image: %1 (change…)").arg(bgImg ? bgImg->displayName() : tr("picture"))
-                                                        : tr("Image from the pool…"),
+                                                        : tr("Image from pool…"),
                           [this]() {
                               const int chosen = pickPoolImage(m_ctx, this, 0);
                               if (chosen > 0)
@@ -2061,9 +2061,9 @@ void PlotView::buildOptions(QuickEditor *editor)
         editor->addAction(!p->backgroundColor.isEmpty() ? tr("Color: %1 (change…)").arg(p->backgroundColor.toUpper()) : tr("Solid color…"),
                           [this]() { setBackgroundColor(); });
         if (p->hasBackgroundImage())
-            editor->addAction(tr("Fit the image to the plot"), [this]() { fitBackground(); });
+            editor->addAction(tr("Fit image to plot"), [this]() { fitBackground(); });
         if (p->hasBackground())
-            editor->addAction(tr("Remove the background"), [this]() { removeBackground(); }, QIcon(), true);
+            editor->addAction(tr("Remove background"), [this]() { removeBackground(); }, QIcon(), true);
     }
 }
 

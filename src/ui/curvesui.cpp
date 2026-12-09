@@ -35,7 +35,7 @@ protected:
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.fillRect(rect(), QColor(0x12, 0x15, 0x1a));
+        p.fillRect(rect(), QColor(0x15, 0x16, 0x17));
         const QRectF r = QRectF(rect()).adjusted(28, 10, -10, -22);
         p.setPen(QPen(theme::line, 1));
         for (int i = 0; i <= 4; ++i) {

@@ -48,7 +48,7 @@ HelpView::HelpView(AppContext *ctx, QWidget *parent) : QWidget(parent), m_ctx(ct
     lv->setContentsMargins(0, 0, 0, 0);
     lv->setSpacing(6);
     m_search = new QLineEdit(left);
-    m_search->setPlaceholderText(tr("Search the guide"));
+    m_search->setPlaceholderText(tr("Search guide"));
     m_search->setClearButtonEnabled(true);
     lv->addWidget(m_search);
     m_count = new QLabel(left);

@@ -47,6 +47,7 @@ CommandBar::CommandBar(AppContext *ctx, QWidget *parent) : QWidget(parent), m_ct
     m_user->setFont(theme::uiFont(10, QFont::DemiBold));
     m_user->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     h->addWidget(m_user);
+    m_trailing = h->count() - 1;
     connect(ctx->session, &Session::healthChanged, this, &CommandBar::refreshUser);
     connect(ctx->session, &Session::loginChanged, this, &CommandBar::refreshUser);
     connect(ctx->session, &Session::changed, this, &CommandBar::refreshUser);
@@ -406,6 +407,12 @@ void CommandBar::refreshUser()
     m_user->setStyleSheet(QStringLiteral("color: %1;").arg(c.name()));
     m_user->setToolTip(tr("%1\nUser: %2 (%3)\nSetup → Network")
                            .arg(se->healthText(), se->loggedIn() ? se->user() : tr("nobody"), rightsName(se->rights())));
+}
+
+void CommandBar::addTrailingWidget(QWidget *w)
+{
+    auto *h = static_cast<QHBoxLayout *>(layout());
+    h->insertWidget(m_trailing++, w);
 }
 
 } // namespace lumora

@@ -339,7 +339,7 @@ void ExecutorStrip::paintEvent(QPaintEvent *)
                               : e && !e->inhibitGroup && executorButtonLit(*e, i);
         const bool down = m_pressed == i;
         p.setPen(QPen(lit ? theme::live : theme::line, 1));
-        p.setBrush(down ? QColor(0x36, 0x3d, 0x49) : lit ? QColor(0x3a, 0x32, 0x20) : theme::raised);
+        p.setBrush(down ? QColor(0x3d, 0x3f, 0x42) : lit ? QColor(0x3a, 0x32, 0x20) : theme::raised);
         p.drawRoundedRect(QRectF(b).adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
         p.setFont(theme::uiFont(k == ExecKind::Button && b.height() > 44 ? 11 : 9, QFont::Medium));
         if (rate) {
@@ -374,7 +374,7 @@ void ExecutorStrip::paintEvent(QPaintEvent *)
         const QRectF ring = kr.adjusted(thick / 2 + 1, thick / 2 + 1, -thick / 2 - 1, -thick / 2 - 1);
         constexpr int kStart = 225 * 16, kSpan = -270 * 16;
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(QColor(0x10, 0x13, 0x18), thick, Qt::SolidLine, Qt::RoundCap));
+        p.setPen(QPen(QColor(0x13, 0x14, 0x15), thick, Qt::SolidLine, Qt::RoundCap));
         p.drawArc(ring, kStart, kSpan);
         QColor arc = glow > 0.001 ? theme::mix(theme::muted, theme::live, std::min(1.0, 0.35 + glow)) : (seq ? theme::muted : theme::line);
         p.setPen(QPen(arc, thick, Qt::SolidLine, Qt::RoundCap));
@@ -404,15 +404,15 @@ void ExecutorStrip::paintEvent(QPaintEvent *)
         return;
     }
     p.setPen(QPen(theme::line, 1));
-    p.setBrush(QColor(0x10, 0x13, 0x18));
+    p.setBrush(QColor(0x13, 0x14, 0x15));
     p.drawRoundedRect(QRectF(tr).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
 
     const double fillH = (tr.height() - 4) * level;
     QRectF fill(tr.left() + 2, tr.bottom() - 2 - fillH, tr.width() - 4, fillH);
     p.setPen(Qt::NoPen);
-    p.setBrush(rate ? (rate->color.isEmpty() ? QColor(0x2c, 0x33, 0x3e) : theme::mix(QColor(0x2c, 0x33, 0x3e), QColor(rate->color), 0.28))
-                    : !seq ? QColor(0x1d, 0x21, 0x28)
-                    : !seqColor.isValid() ? QColor(0x2c, 0x33, 0x3e) : theme::mix(QColor(0x2c, 0x33, 0x3e), seqColor, 0.28));
+    p.setBrush(rate ? (rate->color.isEmpty() ? QColor(0x33, 0x34, 0x37) : theme::mix(QColor(0x33, 0x34, 0x37), QColor(rate->color), 0.28))
+                    : !seq ? QColor(0x21, 0x22, 0x24)
+                    : !seqColor.isValid() ? QColor(0x33, 0x34, 0x37) : theme::mix(QColor(0x33, 0x34, 0x37), seqColor, 0.28));
     p.drawRoundedRect(fill, 4, 4);
     if (glow > 0.001) {
         QLinearGradient g(fill.bottomLeft(), fill.topLeft());
@@ -723,7 +723,7 @@ void ExecutorBar::rebuildPages()
     b->setText(name.isEmpty() ? tr("Page %1").arg(page) : name);
     b->setCheckable(false);
     b->setStyleSheet(QStringLiteral("QToolButton { padding: 3px 10px; border-radius: 5px; color: %1; font-weight: 600; }")
-                         .arg(theme::live.name()));
+                         .arg(theme::active.name()));
     m_pages->addWidget(b);
 }
 

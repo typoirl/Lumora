@@ -50,7 +50,7 @@ HistoryView::HistoryView(AppContext *ctx, QWidget *parent) : QWidget(parent), m_
         if (it && it->data(0, Qt::UserRole).toBool()) {
             const QString line = it->text(1);
             ed->addAction(tr("Run again"), [this, line]() { m_ctx->run(line); });
-            ed->addAction(tr("Put on the command line"), [this, line]() { m_ctx->setCommandLine(line); });
+            ed->addAction(tr("Put on command line"), [this, line]() { m_ctx->setCommandLine(line); });
         }
         if (!m_list->selectedItems().isEmpty())
             ed->addAction(tr("Copy"), [this]() {

@@ -9,7 +9,7 @@ namespace lumora {
 
 class AppContext;
 
-// Virtual console keypad. Keys write into the command line the same way a console's hard keys
+// On-screen keypad. Keys write into the command line the same way hardware keys would
 // do; Enter runs the command. Each key shows its keyboard shortcut underneath.
 // Floating: an overlay with a header you drag and a close button.
 // Embedded: an ordinary window inside a view (Add window → Command keys).

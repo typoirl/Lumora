@@ -219,7 +219,7 @@ void EffectsPanel::createAt(int id, const QPoint &globalPos)
         m_ctx->show->setEffect(blankEffect(id));
         m_ctx->requestEditEffect(id);
     });
-    QMenu *lib = menu.addMenu(tr("From the library"));
+    QMenu *lib = menu.addMenu(tr("From library"));
     const QVector<Effect> templates = effectTemplates();
     for (const Effect &t : templates) {
         QAction *a = lib->addAction(t.name, this, [this, id, t]() {
@@ -420,7 +420,7 @@ void EffectPreview::renderCache()
     for (int i = 0; i < fids.size(); ++i) {
         const QRectF row(area.left(), area.top() + i * rowH, area.width(), rowH - 2);
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0x10, 0x13, 0x18));
+        p.setBrush(QColor(0x13, 0x14, 0x15));
         p.drawRoundedRect(row, 3, 3);
         const FixtureMode *mode = show->fixtureMode(fids[i]);
         if (hasColor || hasDimmer || !hasPosition) {
@@ -438,7 +438,7 @@ void EffectPreview::renderCache()
                         sum += x;
                     level = sum / v.size();
                 }
-                p.setBrush(theme::mix(QColor(0x10, 0x13, 0x18), c, std::clamp(level, 0.0, 1.0)));
+                p.setBrush(theme::mix(QColor(0x13, 0x14, 0x15), c, std::clamp(level, 0.0, 1.0)));
                 p.drawRect(QRectF(row.left() + j * colW, row.top(), colW + 0.6, row.height()));
             }
         }
@@ -504,7 +504,7 @@ void ShapeCanvas::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing);
     const QRectF r = plot();
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(0x10, 0x13, 0x18));
+    p.setBrush(QColor(0x13, 0x14, 0x15));
     p.drawRoundedRect(r.adjusted(-6, -6, 6, 6), 6, 6);
     p.setPen(QPen(theme::line, 1, Qt::DotLine));
     for (int i = 1; i < 4; ++i) {
@@ -525,7 +525,7 @@ void ShapeCanvas::paintEvent(QPaintEvent *)
     p.drawPath(path);
     for (int i = 0; i < shape.points.size(); ++i) {
         p.setPen(QPen(theme::bg, 2));
-        p.setBrush(i == m_drag ? theme::live : theme::text);
+        p.setBrush(i == m_drag ? theme::active : theme::text);
         p.drawEllipse(toWidget(shape.points[i]), 5, 5);
     }
 }
@@ -690,7 +690,7 @@ EffectEditor::EffectEditor(AppContext *ctx, QWidget *parent) : QWidget(parent), 
         m_ctx->show->setEffect(blankEffect(id));
         edit(id);
     });
-    newMenu->addAction(tr("From the library…"), this, [this]() {
+    newMenu->addAction(tr("From library…"), this, [this]() {
         EffectLibraryDialog d(this);
         if (d.exec() != QDialog::Accepted)
             return;
@@ -1036,7 +1036,7 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF r = QRectF(rect()).adjusted(34, 4, -4, -4);
         p.setPen(QPen(theme::line, 1));
-        p.setBrush(QColor(0x14, 0x17, 0x1c));
+        p.setBrush(QColor(0x17, 0x18, 0x19));
         p.drawRoundedRect(r, 3, 3);
         auto yOf = [&](double v) { return r.top() + (1.0 - (std::clamp(v, -1.0, 1.0) + 1.0) / 2.0) * r.height(); };
         p.setFont(theme::uiFont(7));

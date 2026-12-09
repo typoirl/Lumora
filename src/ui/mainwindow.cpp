@@ -90,6 +90,18 @@ QString railButtonStyle()
         .arg(theme::muted.name(), theme::raised.name(), theme::text.name());
 }
 
+// Open recent: newest first, eight at most.
+void rememberRecent(const QString &path)
+{
+    const QString p = QFileInfo(path).absoluteFilePath();
+    QStringList files = QSettings().value("recentShows").toStringList();
+    files.removeAll(p);
+    files.prepend(p);
+    while (files.size() > 8)
+        files.removeLast();
+    QSettings().setValue("recentShows", files);
+}
+
 QJsonObject frameJson(int x, int y, int w, int h, const QStringList &tabs)
 {
     return {{"x", x}, {"y", y}, {"w", w}, {"h", h}, {"tabs", QJsonArray::fromStringList(tabs)}, {"current", 0}};
@@ -280,6 +292,7 @@ MainWindow::MainWindow(AppContext *ctx, int screen, QWidget *parent) : QMainWind
     // The view may shrink freely: bars that appear below (Store, Learn) must never push the
     // encoders or the command line out of the window.
     m_stack->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+    m_stack->installEventFilter(this);   // resized: fitGrid
     middle->addWidget(m_stack, 1);
     root->addLayout(middle, 1);
 
@@ -296,6 +309,10 @@ MainWindow::MainWindow(AppContext *ctx, int screen, QWidget *parent) : QMainWind
     root->addWidget(divider);
     m_commandBar = new CommandBar(ctx, central);
     m_commandBar->setContentsMargins(0, 0, 0, 8);
+    m_keys->setMinimumHeight(30);
+    m_shortcuts->setMinimumHeight(30);
+    m_commandBar->addTrailingWidget(m_keys);
+    m_commandBar->addTrailingWidget(m_shortcuts);
     root->addWidget(m_commandBar);
     setCentralWidget(central);
 
@@ -528,6 +545,8 @@ void MainWindow::syncViews(bool reloadAll)
                 if (View *x = viewById(id))
                     updateViewButton(*x);
             });
+            if (!m_views.isEmpty())   // the grid the others are on (fitGrid keeps it square)
+                nv.workspace->setGrid(m_views.first().workspace->cols(), m_views.first().workspace->rows());
             nv.workspace->loadLayout(sv.layout);
             nv.recalled = nv.workspace->layout();   // as the windows write it back
             nv.stored = sv.layout;
@@ -590,8 +609,8 @@ void MainWindow::rebuildRail()
                 return;
             QMenu menu(this);
             const bool changed = !Workspace::sameLayout(v->workspace->layout(), v->recalled);
-            menu.addAction(changed ? tr("Store the changes") : tr("Store the windows here"), this, [this, id]() { storeView(id); });
-            QAction *recall = menu.addAction(tr("Recall the stored windows"), this, [this, id]() {
+            menu.addAction(changed ? tr("Store changes") : tr("Store windows here"), this, [this, id]() { storeView(id); });
+            QAction *recall = menu.addAction(tr("Recall stored windows"), this, [this, id]() {
                 recallView(id);
             });
             recall->setEnabled(changed);
@@ -820,6 +839,13 @@ bool isTextInput(const QWidget *w)
 
 bool MainWindow::eventFilter(QObject *obj, QEvent *ev)
 {
+    if (obj == m_stack && ev->type() == QEvent::Resize && !m_fitQueued) {
+        m_fitQueued = true;
+        QTimer::singleShot(0, this, [this]() {
+            m_fitQueued = false;
+            fitGrid();
+        });
+    }
     if (ev->type() == QEvent::MouseButtonPress) {
         // Clicking anything that isn't a text field (a pool tile, a window, a button) ends typing,
         // so the caret goes away and keyboard shortcuts work again.
@@ -856,6 +882,27 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *ev)
     return true;
 }
 
+void MainWindow::fitGrid()
+{
+    constexpr int kPad = 6;                                   // a view page's margins
+    constexpr int kRail = 118;   // the rail at its narrowest: it takes the leftover, less than a cell
+    const int rows = m_screen == 1 ? Workspace::kRows : Workspace::kRows + Workspace::kExtraRows;
+    const int h = m_stack->height() - kPad;
+    if (h < 40)
+        return;
+    const double cell = double(h) / rows;
+    const int total = m_rail->width() + m_stack->width() - kPad;   // the rail and the grid share this
+    const int cols = std::max(8, int(std::floor((total - kRail) / cell)));
+    const int rail = std::max(kRail, int(std::floor(total - cols * cell)));
+    for (View &v : m_views)
+        v.workspace->setGrid(cols, rows);
+    if (rail != m_rail->width()) {
+        m_rail->setFixedWidth(rail);
+        for (View &v : m_views)
+            updateViewButton(v);
+    }
+}
+
 void MainWindow::resizeEvent(QResizeEvent *ev)
 {
     QMainWindow::resizeEvent(ev);
@@ -864,30 +911,6 @@ void MainWindow::resizeEvent(QResizeEvent *ev)
         m_keypad->move(qBound(0, m_keypad->x(), std::max(0, area->width() - m_keypad->width())),
                        qBound(0, m_keypad->y(), std::max(0, area->height() - m_keypad->height())));
     }
-}
-
-QMenu *MainWindow::buildWindowMenu(QWidget *parent)
-{
-    auto *menu = new QMenu(parent);
-    for (const PanelType &t : panelTypes()) {
-        const QString id = t.id;
-        menu->addAction(t.title, this, [this, id]() {
-            Workspace *w = currentWorkspace();
-            if (!w) {
-                m_commandBar->showMessage(tr("Open a view first: windows go into views"));
-                return;
-            }
-            w->addPanel(id);
-            updateBottomBars();
-            m_commandBar->showMessage(tr("Drag a window's header to move it, its corners to resize it, its tabs to stack it with another"));
-        });
-    }
-    connect(menu, &QMenu::aboutToShow, this, [this, menu]() {
-        const bool ok = currentWorkspace() != nullptr;
-        for (QAction *a : menu->actions())
-            a->setEnabled(ok);
-    });
-    return menu;
 }
 
 void MainWindow::showInterfaceSettings()
@@ -974,20 +997,20 @@ void MainWindow::showInterfaceSettings()
 QWidget *MainWindow::buildTopBar()
 {
     auto *bar = new QWidget(this);
-    bar->setFixedHeight(52);
+    bar->setFixedHeight(38);
     bar->setStyleSheet(QStringLiteral("QWidget#topbar { background: %1; border-bottom: 1px solid %2; }")
                            .arg(theme::panel.name(), theme::line.name()));
     bar->setObjectName("topbar");
     bar->setAttribute(Qt::WA_StyledBackground);
     auto *h = new QHBoxLayout(bar);
-    h->setContentsMargins(12, 8, 14, 8);
-    h->setSpacing(8);
+    h->setContentsMargins(10, 4, 10, 4);
+    h->setSpacing(6);
 
     auto *menuButton = new QToolButton(bar);
     menuButton->setVisible(m_screen == 1);
     menuButton->setText(tr("Show"));
     menuButton->setPopupMode(QToolButton::InstantPopup);
-    menuButton->setMinimumHeight(30);
+    menuButton->setMinimumHeight(26);
     auto *menu = new QMenu(menuButton);
     menu->addAction(tr("New show"), this, [this]() {
         if (!sessionAllowsNewShow() || !confirmDiscard())
@@ -1003,17 +1026,36 @@ QWidget *MainWindow::buildTopBar()
         setDirty(false);
         showWidget(m_setupPages.first());
     });
-    menu->addAction(tr("New demo show"), this, [this]() {
-        if (sessionAllowsNewShow() && confirmDiscard())
-            newDemoShow();
-    });
-    menu->addSeparator();
     menu->addAction(tr("Open…"), this, [this]() {
         if (!sessionAllowsNewShow() || !confirmDiscard())
             return;
         QString p = QFileDialog::getOpenFileName(this, tr("Open show"), showFolder(), tr("Lumora shows (*.lumora)"));
         if (!p.isEmpty())
             openShow(p);
+    });
+    // Open recent: the shows opened or saved lately, newest first.
+    QMenu *recent = menu->addMenu(tr("Open recent"));
+    connect(recent, &QMenu::aboutToShow, this, [this, recent]() {
+        recent->clear();
+        const QStringList files = QSettings().value("recentShows").toStringList();
+        for (const QString &f : files) {
+            QAction *a = recent->addAction(QFileInfo(f).completeBaseName(), this, [this, f]() {
+                if (!sessionAllowsNewShow() || !confirmDiscard())
+                    return;
+                if (QFileInfo::exists(f))
+                    openShow(f);
+                else
+                    m_commandBar->showMessage(tr("%1 isn't there any more").arg(QDir::toNativeSeparators(f)), true);
+            });
+            a->setToolTip(QDir::toNativeSeparators(f));
+            a->setEnabled(QFileInfo::exists(f));
+        }
+        if (files.isEmpty())
+            recent->addAction(tr("No shows yet"))->setEnabled(false);
+        else {
+            recent->addSeparator();
+            recent->addAction(tr("Clear list"), this, []() { QSettings().remove("recentShows"); });
+        }
     });
     menu->addAction(tr("Save"), this, [this]() {
         if (m_path.isEmpty()) {
@@ -1030,13 +1072,26 @@ QWidget *MainWindow::buildTopBar()
             saveShow(p);
     });
     menu->addSeparator();
-    menu->addAction(tr("New view…"), this, &MainWindow::newView);
-    menu->addAction(tr("Store this view"), this, [this]() {
-        if (currentWorkspace())
-            storeView(m_currentView);
+    menu->addAction(tr("New demo show"), this, [this]() {
+        if (sessionAllowsNewShow() && confirmDiscard())
+            newDemoShow();
     });
+    menu->addSeparator();
     menu->addAction(tr("Preset builder…"), this, [this]() { openPresetBuilder(m_ctx, this); });
     menu->addAction(tr("Config…"), this, &MainWindow::showInterfaceSettings);
+    // Learn MIDI: on until turned off here again. While it's on, the Show button says so.
+    QAction *learn = menu->addAction(tr("Learn MIDI"));
+    learn->setCheckable(true);
+    learn->setToolTip(tr("While on, click any executor fader or button, then move a control on your MIDI device"));
+    connect(learn, &QAction::toggled, this, [this](bool on) {
+        if (m_learn->isChecked() != on)
+            m_learn->setChecked(on);
+    });
+    connect(menu, &QMenu::aboutToShow, learn, [this, learn]() {
+        QSignalBlocker b(learn);
+        learn->setChecked(m_learn->isChecked());
+    });
+    m_showButton = menuButton;
     menu->addSeparator();
     // F1: the guide built in, searchable. The PDF is still there to print or read elsewhere.
     QAction *help = menu->addAction(tr("Help"), this, [this]() { HelpView::openWindow(m_ctx, this); });
@@ -1056,10 +1111,14 @@ QWidget *MainWindow::buildTopBar()
     m_screenButton->setText(QStringLiteral("▣ %1").arg(m_screen));
     m_screenButton->setToolTip(tr("Screens: open more windows of Lumora (up to %1)").arg(kMaxScreens));
     m_screenButton->setCheckable(true);
-    m_screenButton->setMinimumHeight(30);   // placed at the far right, below
-    m_screenRow = new QWidget(bar);
+    m_screenButton->setMinimumHeight(26);   // placed at the far right, below
+    // The numbers open over the top bar, to the left of the button, without moving anything.
+    m_screenRow = new QFrame(bar);
+    m_screenRow->setObjectName("screenRow");
+    m_screenRow->setStyleSheet(QStringLiteral("QFrame#screenRow { background: %1; border: 1px solid %2; border-radius: 6px; }")
+                                   .arg(theme::panel.name(), theme::line.name()));
     auto *sr = new QHBoxLayout(m_screenRow);
-    sr->setContentsMargins(0, 0, 6, 0);
+    sr->setContentsMargins(4, 2, 4, 2);
     sr->setSpacing(3);
     for (int n = 1; n <= kMaxScreens; ++n) {
         auto *b = new QToolButton(m_screenRow);
@@ -1080,6 +1139,13 @@ QWidget *MainWindow::buildTopBar()
     m_screenRow->hide();
     connect(m_screenButton, &QToolButton::toggled, this, [this](bool on) {
         refreshScreenButtons();
+        if (on) {
+            m_screenRow->adjustSize();
+            const QSize sz = m_screenRow->sizeHint();
+            const QRect b = m_screenButton->geometry();
+            m_screenRow->setGeometry(b.left() - sz.width() - 4, b.center().y() - sz.height() / 2, sz.width(), sz.height());
+            m_screenRow->raise();
+        }
         m_screenRow->setVisible(on);
     });
 
@@ -1090,19 +1156,21 @@ QWidget *MainWindow::buildTopBar()
     h->addWidget(m_showName);
     h->addStretch(1);
 
-    m_store = topButton(tr("Store"), "store", tr("Then tap a pool slot or executor to store the programmer there"), bar);
+    // Store, Highlight and Clear live on the keypad and the keyboard; these stay hidden, keeping
+    // the state they follow.
+    m_store = topButton(tr("Store"), "store", QString(), bar);
+    m_store->hide();
+    m_highlight = topButton(tr("Highlight"), "highlight", QString(), bar);
+    m_highlight->hide();
     m_learn = topButton(tr("Learn MIDI"), "learn",
                         tr("While on, click any executor fader or button, then move a control on your MIDI device"), bar);
-    m_highlight = topButton(tr("Highlight"), "highlight", tr("Selected fixtures go to full white"), bar);
-    auto *clear = topButton(tr("Clear"), "clear", tr("First clears the selection, then the programmer values"), bar, false);
-    for (QToolButton *b : {m_store, m_highlight, clear})
-        h->addWidget(b);
-    h->addSpacing(10);
-    m_keys = topButton(tr("Keypad"), "keypad", tr("Command keys on screen (Ctrl+K)"), bar);
-    h->addWidget(m_keys);
+    m_learn->hide();   // in the Show menu; this keeps the state
+    // Keypad and Shortcuts sit at the bottom right, by the logged-in user (placed once the
+    // command bar exists).
+    m_keys = topButton(tr("Keypad"), "keypad", tr("Command keys on screen (Ctrl+K)"), this);
     m_shortcuts = topButton(tr("Shortcuts"), "shortcuts",
                             tr("Single-key shortcuts: S Store, M Move, E Executor… They pause while you type in a text field. Insert turns them on and off."),
-                            bar);
+                            this);
     m_shortcuts->setChecked(m_ctx->shortcutsEnabled());
     connect(m_shortcuts, &QToolButton::toggled, m_ctx, &AppContext::setShortcutsEnabled);
     connect(m_ctx, &AppContext::shortcutsChanged, this, [this](bool on) {
@@ -1110,34 +1178,25 @@ QWidget *MainWindow::buildTopBar()
         m_shortcuts->setChecked(on);
         m_commandBar->showMessage(on ? tr("Keyboard shortcuts on (Insert turns them off)") : tr("Keyboard shortcuts off (Insert turns them on)"));
     });
-    h->addWidget(m_shortcuts);
-    h->addWidget(m_learn);
-    auto *window = topButton(QStringLiteral("+"), "addWindow", tr("Add a window to this view (or double-click empty space)"), bar, false);
-    window->setPopupMode(QToolButton::InstantPopup);
-    window->setMenu(buildWindowMenu(window));
-    window->setFixedWidth(36);
-    window->setStyleSheet(QStringLiteral("QToolButton { font-size: 18px; font-weight: 600; padding: 0; }"
-                                         "QToolButton::menu-indicator { image: none; width: 0; }"));
-    h->addWidget(window);
 
     connect(m_store, &QToolButton::toggled, m_ctx, &AppContext::setStoreArmed);
     connect(m_learn, &QToolButton::toggled, this, [this](bool on) {
         m_ctx->midi->setLearnMode(on);
+        m_showButton->setText(on ? tr("Show · Learning MIDI") : tr("Show"));
+        m_showButton->setStyleSheet(on ? QStringLiteral("QToolButton { border-color: %1; color: %1; }").arg(theme::learn.name()) : QString());
         m_commandBar->showMessage(on ? tr("Learn MIDI: click a fader or button, then move a control. Turn off when done.")
                                      : tr("Learn MIDI off"));
     });
     connect(m_highlight, &QToolButton::toggled, m_ctx->show, &Show::setHighlight);
-    connect(clear, &QToolButton::clicked, this, [this]() {
-        m_ctx->setStoreArmed(false);
-        m_commandBar->showMessage(m_ctx->show->clearStep());
-    });
     connect(m_keys, &QToolButton::toggled, this, &MainWindow::setKeypadVisible);
 
     // Grand master and blackout sit together; both pulse slowly while either holds output down.
-    h->addSpacing(14);
+    h->addSpacing(10);
     m_masterBox = new QFrame(bar);
     m_masterBox->setObjectName("masterBox");
     auto *mh = new QHBoxLayout(m_masterBox);
+    // Fixed height, inside the top bar: the pulsing outline shows all the way round.
+    m_masterBox->setFixedHeight(30);
     mh->setContentsMargins(8, 2, 3, 2);
     mh->setSpacing(6);
     auto *gmLabel = new QLabel(tr("GM"), m_masterBox);
@@ -1151,7 +1210,8 @@ QWidget *MainWindow::buildTopBar()
     m_gmValue->setMinimumWidth(34);
     m_gmValue->setFont(theme::uiFont(9));
     m_blackout = topButton(QStringLiteral("BO"), "blackout", tr("Blackout: all intensity to zero"), m_masterBox);
-    m_blackout->setFixedWidth(44);
+    m_blackout->setFixedSize(44, 24);
+    m_blackout->setStyleSheet(QStringLiteral("QToolButton { padding: 0px; min-height: 0px; }"));
     mh->addWidget(gmLabel);
     mh->addWidget(m_gm);
     mh->addWidget(m_gmValue);
@@ -1177,8 +1237,8 @@ QWidget *MainWindow::buildTopBar()
             m_ctx->show->setGrandMaster(v / 100.0);
     });
     // Screens at the far right: the numbers open out to the left of the button.
-    h->addSpacing(10);
-    h->addWidget(m_screenRow);
+    h->addSpacing(8);
+    m_screenRow->hide();
     h->addWidget(m_screenButton);
     return bar;
 }
@@ -1194,6 +1254,11 @@ void MainWindow::refreshTopBar()
     m_gm->setValue(int(std::lround(show->grandMaster() * 100)));
     m_gmValue->setText(QStringLiteral("%1%").arg(std::lround(show->grandMaster() * 100)));
     m_learn->setChecked(m_ctx->midi->learnMode());
+    if (m_showButton) {
+        const bool on = m_ctx->midi->learnMode();
+        m_showButton->setText(on ? tr("Show · Learning MIDI") : tr("Show"));
+        m_showButton->setStyleSheet(on ? QStringLiteral("QToolButton { border-color: %1; color: %1; }").arg(theme::learn.name()) : QString());
+    }
     m_highlight->setChecked(show->highlight());
     m_blackout->setChecked(show->blackout());
 }
@@ -1255,6 +1320,7 @@ bool MainWindow::saveShow(const QString &path)
     f.write(QJsonDocument(show->toJson()).toJson(QJsonDocument::Indented));
     m_path = p;
     QSettings().setValue("lastShow", p);
+    rememberRecent(p);
     setDirty(false);
     m_commandBar->showMessage(tr("Saved %1").arg(QFileInfo(p).fileName()));
     return true;
@@ -1297,6 +1363,7 @@ bool MainWindow::openShow(const QString &path)
     }
     m_path = path;
     QSettings().setValue("lastShow", path);
+    rememberRecent(path);
     setDirty(false);
     m_commandBar->showMessage(tr("Opened %1").arg(QFileInfo(path).fileName()));
     return true;
@@ -1393,10 +1460,10 @@ void MainWindow::refreshScreenButtons()
                       : open        ? tr("Bring screen %1 to the front").arg(n)
                                     : tr("Open screen %1").arg(n));
         b->setStyleSheet(QStringLiteral("QToolButton { min-width: 24px; padding: 2px 6px; %1 }"
-                                        "QToolButton:checked { background: #3a3220; color: %2; border-color: %2; }")
+                                        "QToolButton:checked { background: #1d2c42; color: %2; border-color: %2; }")
                              .arg(open ? QStringLiteral("border-color: %1; color: %2;").arg(theme::line.name(), theme::text.name())
                                        : QStringLiteral("color: %1;").arg(theme::muted.name()),
-                                  theme::live.name()));
+                                  theme::active.name()));
     }
 }
 
@@ -1747,7 +1814,7 @@ void buildDemoShow(AppContext *ctx)
             PlotItem it;
             it.kind = PlotItem::Image;
             it.imageId = poolSymbol(key);
-            it.color = QStringLiteral("#5b6472");
+            it.color = QStringLiteral("#646669");
             it.rect = QRectF(x, y, size, size);
             plot.items << it;
         };
@@ -1755,11 +1822,11 @@ void buildDemoShow(AppContext *ctx)
             PlotItem t;
             t.kind = PlotItem::Image;
             t.imageId = poolSymbol(QStringLiteral("truss"));
-            t.color = QStringLiteral("#5b6472");
+            t.color = QStringLiteral("#646669");
             t.rect = QRectF(0, y, 600, 16);
             plot.items << t;
         };
-        text(QObject::tr("UPSTAGE"), 0, 0, 200, 13, QStringLiteral("#7d8796"));
+        text(QObject::tr("UPSTAGE"), 0, 0, 200, 13, QStringLiteral("#86898d"));
         plot.items.last().link = QStringLiteral("Group 2");   // tapping the label selects the profiles
         truss(56);
         for (int i = 0; i < 4; ++i)
@@ -1775,7 +1842,7 @@ void buildDemoShow(AppContext *ctx)
         for (int i = 0; i < 4; ++i)
             for (int c = 1; c <= 2; ++c)
                 fixture(s->parseId(QStringLiteral("%1.%2").arg(31 + i).arg(c)), 40 + i * 148 + (c - 1) * 40, 440, false, 36);
-        text(QObject::tr("DOWNSTAGE"), 0, 488, 200, 13, QStringLiteral("#7d8796"));
+        text(QObject::tr("DOWNSTAGE"), 0, 488, 200, 13, QStringLiteral("#86898d"));
         icon(QStringLiteral("speaker"), 0, 200, 40);     // speakers either side, grouped so they move together
         plot.items.last().group = 1;
         icon(QStringLiteral("speaker"), 560, 200, 40);

@@ -28,7 +28,7 @@ QuickEditor::QuickEditor(const QString &title, QWidget *parent) : QFrame(parent,
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setObjectName("quickEditor");
-    setStyleSheet(QStringLiteral("QFrame#quickEditor { background: %1; border: 1px solid #4a5260; border-radius: 8px; }"
+    setStyleSheet(QStringLiteral("QFrame#quickEditor { background: %1; border: 1px solid #525458; border-radius: 8px; }"
                                  "QPushButton[role=\"item\"] { text-align: left; padding: 5px 10px; border: none; background: transparent; }"
                                  "QPushButton[role=\"item\"]:hover { background: %2; }")
                       .arg(theme::panel.name(), theme::raised.name()));
@@ -123,13 +123,30 @@ void QuickEditor::addSegmented(const QString &label, const QStringList &options,
         b->setChecked(i == current);
         b->setFocusPolicy(Qt::NoFocus);
         b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        b->setStyleSheet(QStringLiteral("QToolButton { padding: 4px 8px; } QToolButton:checked { background: #3a3220; color: %1; border-color: %1; }")
-                             .arg(theme::live.name()));
+        b->setStyleSheet(QStringLiteral("QToolButton { padding: 4px 8px; } QToolButton:checked { background: #1d2c42; color: %1; border-color: %1; }")
+                             .arg(theme::active.name()));
         group->addButton(b, i);
         h->addWidget(b);
     }
     connect(group, &QButtonGroup::idClicked, this, [apply](int i) { apply(i); });
     m_layout->addWidget(row);
+}
+
+void QuickEditor::addButton(const QString &section, const QString &label, std::function<void()> fn)
+{
+    addSection(section);
+    auto *b = new QToolButton(this);
+    b->setText(label);
+    b->setFocusPolicy(Qt::NoFocus);
+    b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    b->setStyleSheet(QStringLiteral("QToolButton { padding: 4px 8px; }"));
+    connect(b, &QToolButton::clicked, this, [this, fn]() {
+        commit();
+        close();
+        if (fn)
+            fn();
+    });
+    m_layout->addWidget(b);
 }
 
 void QuickEditor::addNumber(const QString &label, int min, int max, int value, std::function<void(int)> apply, int step)

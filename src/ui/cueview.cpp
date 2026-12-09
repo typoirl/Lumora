@@ -111,7 +111,7 @@ public:
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("presetDrop");
-        setStyleSheet(QStringLiteral("QFrame#presetDrop { background: %1; border: 1px solid #4a5260; }").arg(theme::panel.name()));
+        setStyleSheet(QStringLiteral("QFrame#presetDrop { background: %1; border: 1px solid #525458; }").arg(theme::panel.name()));
         resize(620, 380);
         auto *v = new QVBoxLayout(this);
         v->setContentsMargins(6, 6, 6, 6);

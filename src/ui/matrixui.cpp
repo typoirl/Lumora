@@ -92,7 +92,7 @@ void SelectionMatrixView::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), QColor(0x12, 0x15, 0x1a));
+    p.fillRect(rect(), QColor(0x15, 0x16, 0x17));
     Show *show = m_ctx->show;
     const QVector<int> &sel = show->selection();
     if (sel.isEmpty()) {
@@ -116,7 +116,7 @@ void SelectionMatrixView::paintEvent(QPaintEvent *)
     p.setPen(Qt::NoPen);
     for (int y = 0; y < rows; ++y)
         for (int x = 0; x < cols; ++x) {
-            p.setBrush(QColor(0x1b, 0x1f, 0x26));
+            p.setBrush(QColor(0x1f, 0x20, 0x22));
             p.drawRoundedRect(cellRect({x, y}), 5, 5);
         }
     const QVector<int> working = show->workingSelection();
@@ -140,7 +140,7 @@ void SelectionMatrixView::paintEvent(QPaintEvent *)
         const bool kept = working.contains(fid);
         const bool picked = m_picked.contains(fid);
         p.setPen(QPen(picked ? theme::programmer : kept ? theme::featureColor(Feature::Position) : theme::line, picked ? 2.0 : 1.2));
-        p.setBrush(ghost ? QColor(0x3a, 0x32, 0x20) : picked ? QColor(0x2e, 0x2a, 0x22) : kept ? QColor(0x26, 0x2c, 0x36) : QColor(0x1b, 0x1f, 0x26));
+        p.setBrush(ghost ? QColor(0x3a, 0x32, 0x20) : picked ? QColor(0x2e, 0x2a, 0x22) : kept ? QColor(0x2c, 0x2e, 0x30) : QColor(0x1f, 0x20, 0x22));
         p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5);
         // Small cells (a big matrix in a small window): smaller text, and no order number.
         p.setFont(theme::uiFont(cs >= 44 ? 10 : cs >= 34 ? 8 : 7, QFont::DemiBold));
@@ -265,14 +265,14 @@ void SelectionMatrixView::contextMenuEvent(QContextMenuEvent *ev)
     QMenu menu(this);
     if (!m_picked.isEmpty()) {
         const QVector<int> picked(m_picked.begin(), m_picked.end());
-        menu.addAction(tr("Take the %n picked fixture(s) out of the selection", nullptr, int(picked.size())), this,
+        menu.addAction(tr("Take %n picked fixture(s) out of selection", nullptr, int(picked.size())), this,
                        [this, picked]() { m_ctx->show->select(picked, Show::SelectMode::Remove); });
         menu.addAction(tr("Unpick"), this, [this]() {
             m_picked.clear();
             update();
         });
     } else if (fid) {
-        menu.addAction(tr("Take fixture %1 out of the selection").arg(m_ctx->show->idText(fid)), this,
+        menu.addAction(tr("Take fixture %1 out of selection").arg(m_ctx->show->idText(fid)), this,
                        [this, fid]() { m_ctx->show->select({fid}, Show::SelectMode::Remove); });
     }
     menu.addAction(tr("Pick all"), this, [this]() {

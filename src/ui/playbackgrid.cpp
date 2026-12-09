@@ -130,7 +130,7 @@ protected:
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        p.fillRect(rect(), QColor(0x14, 0x17, 0x1c));
+        p.fillRect(rect(), QColor(0x17, 0x18, 0x19));
         Show *show = m_ctx->show;
         int cs, lw, hh;
         metrics(&cs, &lw, &hh);
@@ -367,7 +367,7 @@ PlaybackGrid::PlaybackGrid(AppContext *ctx, QWidget *parent) : QWidget(parent), 
     form->addRow(tr("Preset Pool"), m_pool);
     form->addRow(tr("Presets"), range(&m_pFrom, &m_pTo));
     v->addLayout(form);
-    auto *make = new QPushButton(tr("Make the Grid"), m_setup);
+    auto *make = new QPushButton(tr("Make Grid"), m_setup);
     make->setProperty("role", "primary");
     auto *row = new QHBoxLayout;
     row->addWidget(make);
@@ -501,8 +501,8 @@ PlaybackControls::PlaybackControls(AppContext *ctx, QWidget *parent) : QWidget(p
     const QString names[4] = {tr("Fade From"), tr("Fade To"), tr("Delay From"), tr("Delay To")};
     const QColor colors[4] = {QColor(0x3d, 0xd6, 0x5a), QColor(0x3d, 0xd6, 0x5a), QColor(0xf0, 0x8a, 0x24), QColor(0xf0, 0x8a, 0x24)};
     auto roundStyle = [](const QColor &c) {
-        return QStringLiteral("QPushButton#gridTime { background: #0c0d10; border: 1px solid %1; border-radius: 18px; padding: 0px; min-height: 36px; max-height: 36px; min-width: 36px; color: %2; font-weight: 600; }"
-                              "QPushButton#gridTime:checked { background: %2; color: #0c0d10; }")
+        return QStringLiteral("QPushButton#gridTime { background: #0d0e0f; border: 1px solid %1; border-radius: 18px; padding: 0px; min-height: 36px; max-height: 36px; min-width: 36px; color: %2; font-weight: 600; }"
+                              "QPushButton#gridTime:checked { background: %2; color: #0d0e0f; }")
             .arg(theme::line.name(), c.name());
     };
     const int labelW = QFontMetrics(font()).horizontalAdvance(tr("Delay From ›")) + 8;

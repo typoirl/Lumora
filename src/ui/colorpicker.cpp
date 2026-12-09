@@ -298,7 +298,7 @@ constexpr int kCellGap = 5;
 QColor readableOn(const QColor &c)
 {
     const double lum = 0.2126 * srgbToLinear(c.redF()) + 0.7152 * srgbToLinear(c.greenF()) + 0.0722 * srgbToLinear(c.blueF());
-    return lum > 0.35 ? QColor(20, 22, 26) : QColor(250, 250, 250);
+    return lum > 0.35 ? QColor(22, 23, 24) : QColor(250, 250, 250);
 }
 } // namespace
 

@@ -28,7 +28,7 @@ int main(int argc, char **argv)
     QApplication app(argc, argv);
     QApplication::setOrganizationName("Lumora");
     QApplication::setApplicationName("Lumora");
-    QApplication::setApplicationVersion("a.7.2.4");
+    QApplication::setApplicationVersion("a.7.3.0");
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/lumora.png")));
     theme::apply(app);
 

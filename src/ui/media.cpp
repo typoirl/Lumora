@@ -130,7 +130,7 @@ QPixmap goboPixmap(const QImage &image, int size)
     QPainterPath clip;
     clip.addEllipse(QRectF(0.5, 0.5, size - 1, size - 1));
     p.setClipPath(clip);
-    p.fillRect(pm.rect(), QColor(8, 9, 11));
+    p.fillRect(pm.rect(), QColor(9, 9, 10));
     // Gobo images are white where light passes: draw them as warm light.
     QImage tinted = image.convertToFormat(QImage::Format_ARGB32).scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     for (int y = 0; y < tinted.height(); ++y) {
@@ -142,7 +142,7 @@ QPixmap goboPixmap(const QImage &image, int size)
     }
     p.drawImage(QRectF((size - tinted.width()) / 2.0, (size - tinted.height()) / 2.0, tinted.width(), tinted.height()), tinted);
     p.setClipping(false);
-    p.setPen(QPen(QColor(0x4a, 0x52, 0x60), 1));
+    p.setPen(QPen(QColor(0x52, 0x54, 0x58), 1));
     p.setBrush(Qt::NoBrush);
     p.drawEllipse(QRectF(0.5, 0.5, size - 1, size - 1));
     p.end();
